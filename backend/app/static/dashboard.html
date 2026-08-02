@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cravent AI — CEO Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .scrollbar-thin::-webkit-scrollbar { width: 6px; height: 6px; }
+    .scrollbar-thin::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800">
+
+  <!-- Toasts -->
+  <div id="toasts" class="fixed top-4 right-4 z-50 space-y-2 w-80"></div>
+
+  <!-- Header -->
+  <header class="bg-slate-900 text-white px-6 py-4 flex items-center justify-between sticky top-0 z-30">
+    <div>
+      <h1 class="text-xl font-semibold">Cravent AI — CEO Dashboard</h1>
+      <p class="text-xs text-slate-400">Lead intelligence · Research · Proposals · Approvals</p>
+    </div>
+    <div class="flex items-center gap-4">
+      <span id="lastUpdated" class="text-xs text-slate-400">—</span>
+      <div class="relative">
+        <span class="text-2xl">🔔</span>
+        <span id="bell" class="absolute -top-2 -right-2 bg-red-500 text-white text-xs rounded-full px-1.5 hidden">0</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="p-6 max-w-7xl mx-auto space-y-6">
+
+    <!-- Stat cards -->
+    <section id="cards" class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4"></section>
+
+    <div class="grid lg:grid-cols-3 gap-6">
+      <!-- Lead status breakdown -->
+      <section class="bg-white rounded-xl shadow p-5 lg:col-span-2">
+        <h2 class="font-semibold mb-4">Lead Progress</h2>
+        <div id="statusBars" class="space-y-3"></div>
+      </section>
+
+      <!-- Pending approvals -->
+      <section class="bg-white rounded-xl shadow p-5">
+        <h2 class="font-semibold mb-4">Pending Approvals
+          <span id="apprCount" class="text-xs bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full"></span>
+        </h2>
+        <div id="approvals" class="space-y-3 max-h-80 overflow-y-auto scrollbar-thin"></div>
+      </section>
+    </div>
+
+    <!-- Leads table -->
+    <section class="bg-white rounded-xl shadow p-5">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="font-semibold">Leads</h2>
+        <div class="flex items-center gap-2">
+          <select id="statusFilter" class="border rounded px-2 py-1 text-sm">
+            <option value="">All statuses</option>
+          </select>
+          <button onclick="refreshAll()" class="text-sm bg-slate-900 text-white px-3 py-1 rounded">Refresh</button>
+        </div>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead class="text-left text-slate-500 border-b">
+            <tr>
+              <th class="py-2">Company</th><th>Contact</th><th>Vertical</th>
+              <th>Priority</th><th>Status</th><th>Created</th>
+            </tr>
+          </thead>
+          <tbody id="leadRows"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- Lead detail drawer -->
+  <div id="drawer" class="fixed inset-0 z-40 hidden">
+    <div class="absolute inset-0 bg-black/40" onclick="closeDrawer()"></div>
+    <div class="absolute right-0 top-0 h-full w-full max-w-2xl bg-slate-50 shadow-xl overflow-y-auto scrollbar-thin">
+      <div class="sticky top-0 bg-slate-900 text-white px-5 py-3 flex items-center justify-between">
+        <h3 id="drawerTitle" class="font-semibold">Lead</h3>
+        <button onclick="closeDrawer()" class="text-slate-300 hover:text-white">✕</button>
+      </div>
+      <div id="drawerBody" class="p-5 space-y-4"></div>
+    </div>
+  </div>
+
+<script>
+const API = "/api/v1";
+const knownLeads = new Set();
+let firstLoad = true;
+let newCount = 0;
+
+// ---------- helpers ----------
+async function api(path, opts={}) {
+  const res = await fetch(API + path, {
+    headers: { "Content-Type": "application/json" }, ...opts
+  });
+  if (!res.ok) {
+    let msg = res.status;
+    try { msg = (await res.json()).error?.message || msg; } catch {}
+    throw new Error(msg);
+  }
+  return res.status === 204 ? null : res.json();
+}
+function toast(msg, kind="info") {
+  const colors = { info:"bg-slate-800", ok:"bg-emerald-600", warn:"bg-amber-600", err:"bg-red-600" };
+  const el = document.createElement("div");
+  el.className = `${colors[kind]} text-white px-4 py-3 rounded-lg shadow text-sm`;
+  el.textContent = msg;
+  document.getElementById("toasts").appendChild(el);
+  setTimeout(() => el.remove(), 5000);
+}
+const STATUS_COLORS = {
+  new:"bg-blue-100 text-blue-700", contacted:"bg-cyan-100 text-cyan-700",
+  in_discussion:"bg-indigo-100 text-indigo-700", proposal_sent:"bg-violet-100 text-violet-700",
+  negotiation:"bg-fuchsia-100 text-fuchsia-700", closed_won:"bg-emerald-100 text-emerald-700",
+  closed_lost:"bg-red-100 text-red-700", on_hold:"bg-amber-100 text-amber-700",
+  nurture:"bg-teal-100 text-teal-700", disqualified:"bg-slate-200 text-slate-600",
+  pending:"bg-amber-100 text-amber-700", approved:"bg-emerald-100 text-emerald-700",
+  rejected:"bg-red-100 text-red-700", draft:"bg-slate-100 text-slate-600",
+  pending_approval:"bg-amber-100 text-amber-700",
+};
+function badge(v) {
+  const c = STATUS_COLORS[v] || "bg-slate-100 text-slate-600";
+  return `<span class="text-xs px-2 py-0.5 rounded-full ${c}">${v ?? "—"}</span>`;
+}
+function fmtDate(s){ if(!s) return "—"; const d=new Date(s); return d.toLocaleString(); }
+
+// ---------- stats ----------
+async function loadStats() {
+  const s = await api("/dashboard/stats");
+  const ls = s.leads.by_status;
+  const cards = [
+    ["Total Leads", s.leads.total, "bg-slate-900"],
+    ["Proposals", s.proposals.total, "bg-violet-600"],
+    ["Pending Approvals", s.approvals.pending, "bg-amber-600"],
+    ["Approved", s.approvals.by_status?.approved || 0, "bg-emerald-600"],
+    ["Rejected", s.approvals.by_status?.rejected || 0, "bg-red-600"],
+    ["Disqualified", ls.disqualified || 0, "bg-slate-500"],
+  ];
+  document.getElementById("cards").innerHTML = cards.map(([t,v,c]) => `
+    <div class="${c} text-white rounded-xl shadow p-4">
+      <div class="text-3xl font-bold">${v}</div>
+      <div class="text-xs opacity-80 mt-1">${t}</div>
+    </div>`).join("");
+
+  // progress bars
+  const total = s.leads.total || 1;
+  const order = ["new","contacted","in_discussion","proposal_sent","negotiation",
+                 "closed_won","closed_lost","on_hold","nurture","disqualified"];
+  document.getElementById("statusBars").innerHTML = order.map(st => {
+    const n = ls[st] || 0; const pct = Math.round((n/total)*100);
+    return `<div>
+      <div class="flex justify-between text-xs mb-1"><span>${st}</span><span>${n} (${pct}%)</span></div>
+      <div class="w-full bg-slate-100 rounded-full h-2">
+        <div class="h-2 rounded-full bg-slate-800" style="width:${pct}%"></div>
+      </div></div>`;
+  }).join("");
+}
+
+// ---------- approvals ----------
+async function loadApprovals() {
+  const data = await api("/approvals");
+  document.getElementById("apprCount").textContent = data.count;
+  const box = document.getElementById("approvals");
+  if (!data.count) { box.innerHTML = `<p class="text-sm text-slate-400">No pending approvals 🎉</p>`; return; }
+  box.innerHTML = data.items.map(a => `
+    <div class="border rounded-lg p-3">
+      <div class="flex justify-between items-start">
+        <div>
+          <div class="text-sm font-medium">${a.company_name}</div>
+          <div class="text-xs text-slate-500">${a.reference_type} · SLA ${a.sla_hours}h</div>
+        </div>
+        ${badge(a.reference_type)}
+      </div>
+      <p class="text-xs text-slate-600 mt-1">${a.summary}</p>
+      <div class="flex gap-2 mt-2">
+        <button onclick="approve('${a.id}')" class="text-xs bg-emerald-600 text-white px-2 py-1 rounded">Approve</button>
+        <button onclick="reject('${a.id}')" class="text-xs bg-red-600 text-white px-2 py-1 rounded">Reject</button>
+      </div>
+    </div>`).join("");
+}
+async function approve(id) {
+  try { await api(`/approvals/${id}/approve`, { method:"PUT", body: JSON.stringify({ notes:"Approved from dashboard" }) });
+    toast("Approved","ok"); refreshAll();
+  } catch(e){ toast("Approve failed: "+e.message,"err"); }
+}
+async function reject(id) {
+  const reason = prompt("Reason for rejection:"); if(!reason) return;
+  try { await api(`/approvals/${id}/reject`, { method:"PUT", body: JSON.stringify({ reason }) });
+    toast("Rejected","warn"); refreshAll();
+  } catch(e){ toast("Reject failed: "+e.message,"err"); }
+}
+
+// ---------- leads ----------
+async function loadLeads() {
+  const f = document.getElementById("statusFilter").value;
+  const data = await api("/dashboard/leads" + (f ? `?status=${f}` : ""));
+  // new-lead notifications
+  data.items.forEach(l => {
+    if (!knownLeads.has(l.id)) {
+      if (!firstLoad) { toast(`New lead: ${l.business_info.company_name}`, "ok"); newCount++; }
+      knownLeads.add(l.id);
+    }
+  });
+  if (newCount > 0) {
+    const b = document.getElementById("bell"); b.textContent = newCount; b.classList.remove("hidden");
+  }
+  firstLoad = false;
+
+  document.getElementById("leadRows").innerHTML = data.items.map(l => `
+    <tr class="border-b hover:bg-slate-50 cursor-pointer" onclick="openLead('${l.id}')">
+      <td class="py-2 font-medium">${l.business_info.company_name}</td>
+      <td>${l.contact_info.full_name}</td>
+      <td>${l.assigned_vertical || "—"}</td>
+      <td>${badge(l.priority)}</td>
+      <td>${badge(l.status)}</td>
+      <td class="text-xs text-slate-500">${fmtDate(l.created_at)}</td>
+    </tr>`).join("") || `<tr><td colspan="6" class="py-4 text-slate-400 text-sm">No leads</td></tr>`;
+}
+
+// ---------- lead detail ----------
+function section(title, inner){ return `<div class="bg-white rounded-xl shadow p-4">
+  <h4 class="font-semibold mb-2">${title}</h4>${inner}</div>`; }
+
+async function openLead(id) {
+  document.getElementById("drawer").classList.remove("hidden");
+  document.getElementById("drawerBody").innerHTML = `<p class="text-slate-400">Loading…</p>`;
+  let d;
+  try { d = await api(`/dashboard/leads/${id}`); }
+  catch(e){ document.getElementById("drawerBody").innerHTML = `<p class="text-red-600">${e.message}</p>`; return; }
+
+  const lead = d.lead;
+  document.getElementById("drawerTitle").textContent = lead.business_info.company_name;
+
+  // Lead info + qualification
+  const q = lead.qualification;
+  const qualBlock = q ? `
+    <div class="flex flex-wrap gap-2 mb-2">
+      ${badge(q.is_qualified ? "approved" : "rejected")}
+      ${badge(q.priority)} ${badge(q.recommended_vertical)}
+      <span class="text-xs bg-slate-100 px-2 py-0.5 rounded-full">ICP ${q.icp_match_score}</span>
+      <span class="text-xs bg-slate-100 px-2 py-0.5 rounded-full">conf ${q.confidence_score}</span>
+    </div>
+    <p class="text-xs text-slate-600">${q.qualification_notes}</p>` : `<p class="text-xs text-slate-400">Not yet qualified</p>`;
+
+  // Research
+  const r = d.research_reports[0];
+  const research = r ? `
+    <p class="text-sm">${r.executive_summary}</p>
+    <p class="text-xs text-slate-500 mt-2">Confidence: ${r.confidence_score}</p>
+    <details class="mt-2"><summary class="text-xs text-blue-600 cursor-pointer">Competitors (${r.competitors.length}) & sources (${r.sources.length})</summary>
+      <ul class="text-xs list-disc ml-4 mt-1">${r.competitors.map(c=>`<li>${c.name}</li>`).join("")}</ul>
+      <ul class="text-xs list-disc ml-4 mt-1 text-blue-600">${r.sources.map(s=>`<li><a href="${s.url}" target="_blank">${s.url}</a></li>`).join("")}</ul>
+    </details>` : `<p class="text-xs text-slate-400">No research yet</p>`;
+
+  // Proposal
+  const p = d.proposals[0];
+  const proposal = p ? `
+    <div class="flex justify-between items-center mb-1">
+      <span class="font-medium text-sm">${p.proposal_number}</span> ${badge(p.status)}
+    </div>
+    <p class="text-sm">${p.pricing_package.package_name} —
+      Rs.${p.pricing_package.price_inr_incl_gst.toLocaleString()} incl GST</p>
+    <p class="text-xs text-slate-500">Timeline: ${p.delivery_timeline} · clauses: ${p.mandatory_clauses_included ? "✓" : "✗"}</p>
+    <details class="mt-2"><summary class="text-xs text-blue-600 cursor-pointer">View sections</summary>
+      <div class="text-xs space-y-1 mt-1">${Object.values(p.sections).map(s=>`<div><b>${s.section_title}:</b> ${s.content}</div>`).join("")}</div>
+    </details>` : `<p class="text-xs text-slate-400">No proposal yet</p>`;
+
+  // Communication
+  const cm = d.communications[0];
+  const comm = cm ? `
+    <div class="flex justify-between items-center mb-1">
+      <span class="font-medium text-sm">${cm.subject_line}</span> ${badge(cm.status)}
+    </div>
+    <p class="text-xs text-slate-500">${cm.greeting}</p>
+    <div class="text-xs mt-1 space-y-1">${cm.body_sections.map(b=>`<p>${b.content}</p>`).join("")}</div>
+    <p class="text-xs mt-1 font-medium">${cm.call_to_action}</p>` : `<p class="text-xs text-slate-400">No email draft yet</p>`;
+
+  // Activity timeline
+  const activity = d.activity.length ? `<ol class="text-xs space-y-1">${d.activity.map(a=>`
+    <li class="flex gap-2"><span class="text-slate-400">${fmtDate(a.timestamp)}</span>
+    <span>${badge(a.event_type)} ${a.output_summary}</span></li>`).join("")}</ol>`
+    : `<p class="text-xs text-slate-400">No activity</p>`;
+
+  // Action buttons (manual agent triggers)
+  const actions = `
+    <div class="flex flex-wrap gap-2">
+      <button onclick="act('research','${id}')" class="text-xs bg-blue-600 text-white px-2 py-1 rounded">Run Research</button>
+      <button onclick="act('proposal','${id}')" class="text-xs bg-violet-600 text-white px-2 py-1 rounded">Generate Proposal</button>
+      <button onclick="act('communication','${id}')" class="text-xs bg-teal-600 text-white px-2 py-1 rounded">Draft Email</button>
+      ${p ? `<button onclick="submitProp('${p.id}')" class="text-xs bg-amber-600 text-white px-2 py-1 rounded">Submit Proposal for Approval</button>` : ""}
+      ${cm ? `<button onclick="submitComm('${cm.id}')" class="text-xs bg-amber-600 text-white px-2 py-1 rounded">Submit Email for Approval</button>` : ""}
+    </div>
+    <p class="text-[11px] text-slate-400 mt-1">Agent calls take ~10-30s on the free tier.</p>`;
+
+  document.getElementById("drawerBody").innerHTML =
+    section("Actions", actions) +
+    section("Lead", `<p class="text-sm">${lead.contact_info.full_name} · ${lead.contact_info.email || ""} · ${lead.contact_info.phone || ""}</p>
+       <p class="text-xs text-slate-500 mt-1">${lead.business_info.description || ""}</p>
+       <div class="mt-2 flex gap-2">${badge(lead.status)} ${badge(lead.priority)} ${badge(lead.assigned_vertical)}</div>`) +
+    section("1 · Qualification (Lead Intelligence Agent)", qualBlock) +
+    section("2 · Research (Research Agent)", research) +
+    section("3 · Proposal (Proposal Agent)", proposal) +
+    section("4 · Communication (Communication Agent)", comm) +
+    section("Activity / Audit Trail", activity);
+}
+function closeDrawer(){ document.getElementById("drawer").classList.add("hidden"); }
+
+async function act(kind, id) {
+  toast(`Running ${kind}…`);
+  try {
+    if (kind==="communication") await api(`/leads/${id}/communication?email_type=lead_follow_up`, {method:"POST"});
+    else await api(`/leads/${id}/${kind}`, {method:"POST"});
+    toast(`${kind} done`,"ok"); openLead(id); refreshAll();
+  } catch(e){ toast(`${kind} failed: ${e.message}`,"err"); }
+}
+async function submitProp(pid){ try{ await api(`/approvals/proposals/${pid}`,{method:"POST"}); toast("Proposal queued","ok"); refreshAll(); }catch(e){ toast(e.message,"err"); } }
+async function submitComm(cid){ try{ await api(`/approvals/communications/${cid}`,{method:"POST"}); toast("Email queued","ok"); refreshAll(); }catch(e){ toast(e.message,"err"); } }
+
+// ---------- orchestration ----------
+async function refreshAll() {
+  try {
+    await Promise.all([loadStats(), loadApprovals(), loadLeads()]);
+    document.getElementById("lastUpdated").textContent = "Updated " + new Date().toLocaleTimeString();
+  } catch(e){ toast("Load error: "+e.message,"err"); }
+}
+function initFilter() {
+  const sel = document.getElementById("statusFilter");
+  ["new","contacted","in_discussion","proposal_sent","negotiation","closed_won","closed_lost","on_hold","nurture","disqualified"]
+    .forEach(s => { const o=document.createElement("option"); o.value=s; o.textContent=s; sel.appendChild(o); });
+  sel.addEventListener("change", loadLeads);
+}
+initFilter();
+refreshAll();
+setInterval(refreshAll, 10000); // poll every 10s
+</script>
+</body>
+</html>

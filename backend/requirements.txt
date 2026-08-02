@@ -1,0 +1,48 @@
+# ==========================================================================
+# Cravent AI Marketing Operating System - Backend Dependencies
+# Python 3.12+  |  Install:  pip install -r requirements.txt
+#
+# NOTE: We pin the stable web/database/test infrastructure exactly, and let
+# CrewAI 1.x drive its own AI sub-dependencies (litellm, chromadb, etc.).
+# CrewAI/ChromaDB 1.x use prebuilt wheels (Rust core) — NO C++ compiler needed
+# on Windows. After your first successful install, freeze exact versions with:
+#     pip freeze > requirements.lock.txt
+# ==========================================================================
+
+# --- Web Framework ---------------------------------------------------------
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+
+# --- Configuration & Validation -------------------------------------------
+pydantic>=2.10,<3
+pydantic-settings>=2.7,<3
+email-validator>=2.2
+python-dotenv>=1.0
+
+# --- Database (async MongoDB) ---------------------------------------------
+motor>=3.6,<4
+pymongo>=4.9,<5
+
+# --- AI / Agent Framework --------------------------------------------------
+# crewai and crewai-tools are a matched pair (same version). They pull in
+# litellm and chromadb (1.x, wheel-based) automatically.
+# The [google-genai] extra enables CrewAI's native Gemini provider.
+crewai[google-genai]==1.14.6
+crewai-tools==1.14.6
+# LiteLLM enables CrewAI's fallback bridge for non-native providers (Groq, etc.).
+# Installed as its own package (not via crewai[litellm]) to avoid a meta-package
+# self-dependency resolver conflict on re-install.
+litellm
+
+# --- Web Search for Research Agent ----------------------------------------
+tavily-python>=0.5
+
+# --- Document export (.xlsx / .pdf) ---------------------------------------
+# Both are pure-Python wheels (no compiler needed on Windows).
+openpyxl>=3.1
+fpdf2>=2.7
+
+# --- Testing ---------------------------------------------------------------
+pytest>=8.3
+pytest-asyncio>=0.25
+httpx>=0.27

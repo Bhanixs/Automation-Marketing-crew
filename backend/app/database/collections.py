@@ -1,0 +1,27 @@
+"""
+Central registry of MongoDB collection names.
+
+Using constants instead of raw strings everywhere prevents typos and gives a
+single place to see every collection the system uses.
+"""
+
+from __future__ import annotations
+
+LEAD_SUBMISSIONS = "lead_submissions"  # raw website form records (documentation)
+LEADS = "leads"
+RESEARCH_REPORTS = "research_reports"
+PROPOSALS = "proposals"
+COMMUNICATION_DRAFTS = "communication_drafts"
+APPROVAL_REQUESTS = "approval_requests"
+ACTIVITY_LOGS = "activity_logs"
+
+# All collections, handy for iteration (e.g. index creation, diagnostics).
+ALL_COLLECTIONS: tuple[str, ...] = (
+    LEAD_SUBMISSIONS,
+    LEADS,
+    RESEARCH_REPORTS,
+    PROPOSALS,
+    COMMUNICATION_DRAFTS,
+    APPROVAL_REQUESTS,
+    ACTIVITY_LOGS,
+)

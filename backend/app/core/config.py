@@ -1,0 +1,189 @@
+"""
+Centralized application configuration.
+
+All settings are loaded from environment variables (or a local .env file) and
+validated by Pydantic. Import the singleton ``settings`` object anywhere in the
+codebase instead of reading os.environ directly:
+
+    from app.core.config import settings
+    print(settings.LLM_MODEL)
+
+Fields that are only needed by later phases (MongoDB URI, LLM keys) are
+optional so the application can boot during early development. Each feature is
+responsible for asserting that its required key is present before using it
+(see ``require_llm_api_key`` and ``require_mongodb_uri``).
+"""
+
+from __future__ import annotations
+
+import os
+from functools import lru_cache
+from typing import Literal, Optional
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Disable CrewAI's interactive tracing prompt + telemetry by default so a server
+# request never blocks waiting for a [y/N] answer. Can be overridden in .env.
+os.environ.setdefault("CREWAI_TRACING_ENABLED", "false")
+os.environ.setdefault("CREWAI_TELEMETRY_OPT_OUT", "true")
+os.environ.setdefault("OTEL_SDK_DISABLED", "true")
+
+# Supported LLM providers. Adding a new provider only requires extending this
+# literal and the mapping in app/core/llm.py.
+# Note: 'groq' (Groq, fast inference) is different from 'grok' (xAI).
+LLMProvider = Literal["gemini", "openai", "anthropic", "groq", "grok"]
+
+
+class Settings(BaseSettings):
+    """Strongly-typed application settings loaded from the environment."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        case_sensitive=True,
+        extra="ignore",
+    )
+
+    # --- Application -------------------------------------------------------
+    APP_NAME: str = "Cravent AI Marketing OS"
+    APP_ENV: Literal["development", "staging", "production"] = "development"
+    DEBUG: bool = True
+    API_V1_PREFIX: str = "/api/v1"
+    LOG_LEVEL: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    # Comma-separated list of allowed frontend origins in production,
+    # e.g. "https://cravent-dashboard.vercel.app,https://app.cravent.in"
+    ALLOWED_ORIGINS: str = ""
+
+    # --- Database ---------------------------------------------------------
+    MONGODB_URI: Optional[str] = None
+    MONGODB_DB_NAME: str = "cravent"
+
+    # --- LLM provider selection ------------------------------------------
+    LLM_PROVIDER: LLMProvider = "gemini"
+    LLM_MODEL: str = "gemini-2.0-flash"
+    LLM_TEMPERATURE: float = Field(default=0.2, ge=0.0, le=2.0)
+    # Cap on output tokens per call. Keeps requests under tight free-tier
+    # per-minute token budgets (e.g. Groq free = 12k TPM).
+    LLM_MAX_TOKENS: int = Field(default=3000, ge=256, le=32000)
+    # Delay between LLM stages in the full pipeline, to spread token usage under
+    # tight per-minute budgets. Set to 0 on paid tiers for speed.
+    PIPELINE_STAGE_DELAY_SECONDS: float = Field(default=25.0, ge=0.0, le=120.0)
+
+    # --- LLM API keys (only the active provider's key is required) --------
+    GEMINI_API_KEY: Optional[str] = None
+    OPENAI_API_KEY: Optional[str] = None
+    ANTHROPIC_API_KEY: Optional[str] = None
+    GROQ_API_KEY: Optional[str] = None
+    XAI_API_KEY: Optional[str] = None
+
+    # --- Web search -------------------------------------------------------
+    TAVILY_API_KEY: Optional[str] = None
+
+    # --- Email sending (SMTP, e.g. Gmail) --------------------------------
+    EMAIL_SENDING_ENABLED: bool = False          # master on/off switch
+    SMTP_HOST: str = "smtp.gmail.com"
+    SMTP_PORT: int = 587
+    SMTP_USERNAME: Optional[str] = None          # e.g. craventofficial@gmail.com
+    SMTP_PASSWORD: Optional[str] = None          # Gmail 16-char App Password
+    EMAIL_FROM: Optional[str] = None             # defaults to SMTP_USERNAME
+    EMAIL_FROM_NAME: str = "Cravent"
+
+    # --- Cravent business details (used in proposals & emails) -----------
+    COMPANY_NAME: str = "Cravent"
+    CEO_NAME: str = "Vigneshwar"
+    CEO_WHATSAPP: Optional[str] = None
+    COMPANY_LOCATION: str = "Puducherry, India"
+    COMPANY_WEBSITE: str = "www.cravent.in"
+    COMPANY_GST_NUMBER: Optional[str] = None
+    DEFAULT_GST_PERCENTAGE: float = Field(default=18.0, ge=0.0, le=100.0)
+
+    # --- Validation -------------------------------------------------------
+    @field_validator("MONGODB_URI", "GEMINI_API_KEY", "OPENAI_API_KEY",
+                     "ANTHROPIC_API_KEY", "GROQ_API_KEY", "XAI_API_KEY",
+                     "TAVILY_API_KEY", "CEO_WHATSAPP", "COMPANY_GST_NUMBER",
+                     "SMTP_USERNAME", "SMTP_PASSWORD", "EMAIL_FROM",
+                     mode="before")
+    @classmethod
+    def _empty_string_to_none(cls, value: object) -> object:
+        """Treat blank env values ("") as unset so Optional defaults apply."""
+        if isinstance(value, str) and value.strip() == "":
+            return None
+        return value
+
+    # --- Convenience properties / guards ---------------------------------
+    @property
+    def is_production(self) -> bool:
+        return self.APP_ENV == "production"
+
+    @property
+    def allowed_origins_list(self) -> list[str]:
+        return [origin.strip() for origin in self.ALLOWED_ORIGINS.split(",") if origin.strip()]
+
+    @property
+    def active_llm_api_key(self) -> Optional[str]:
+        """Return the API key for the currently selected LLM provider."""
+        return {
+            "gemini": self.GEMINI_API_KEY,
+            "openai": self.OPENAI_API_KEY,
+            "anthropic": self.ANTHROPIC_API_KEY,
+            "groq": self.GROQ_API_KEY,
+            "grok": self.XAI_API_KEY,
+        }[self.LLM_PROVIDER]
+
+    def require_llm_api_key(self) -> str:
+        """Return the active LLM key or raise a clear error if missing."""
+        key = self.active_llm_api_key
+        if not key:
+            raise RuntimeError(
+                f"No API key configured for LLM_PROVIDER='{self.LLM_PROVIDER}'. "
+                f"Set the matching key in your .env file."
+            )
+        return key
+
+    def require_mongodb_uri(self) -> str:
+        """Return the MongoDB URI or raise a clear error if missing."""
+        if not self.MONGODB_URI:
+            raise RuntimeError(
+                "MONGODB_URI is not set. Add your MongoDB Atlas connection "
+                "string to the .env file."
+            )
+        return self.MONGODB_URI
+
+    def require_tavily_key(self) -> str:
+        """Return the Tavily API key or raise a clear error if missing."""
+        if not self.TAVILY_API_KEY:
+            raise RuntimeError(
+                "TAVILY_API_KEY is not set. Get a free key at "
+                "https://app.tavily.com and add it to the .env file."
+            )
+        return self.TAVILY_API_KEY
+
+    @property
+    def email_from(self) -> Optional[str]:
+        """The 'From' address — EMAIL_FROM, or the SMTP username if unset."""
+        return self.EMAIL_FROM or self.SMTP_USERNAME
+
+    def require_smtp(self) -> None:
+        """Ensure SMTP is configured before attempting to send mail."""
+        missing = [
+            name for name, value in (
+                ("SMTP_USERNAME", self.SMTP_USERNAME),
+                ("SMTP_PASSWORD", self.SMTP_PASSWORD),
+            ) if not value
+        ]
+        if missing:
+            raise RuntimeError(
+                f"Email sending requires {', '.join(missing)} in .env "
+                f"(use a Gmail App Password for SMTP_PASSWORD)."
+            )
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Return a cached Settings instance (parsed once per process)."""
+    return Settings()
+
+
+# Import-friendly singleton.
+settings = get_settings()
