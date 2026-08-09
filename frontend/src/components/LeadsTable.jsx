@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useRef } from "react";
 import { leadsExportUrl, leadPdfUrl } from "../api.js";
 import { Badge, fmtDate } from "../ui.jsx";
 
@@ -12,7 +12,14 @@ const SOURCES = [
   "referral", "google_ads", "meta_ads", "social_media", "manual",
 ];
 
-export default function LeadsTable({ leads, statusFilter, onFilter, sourceFilter, onSourceFilter, onOpen, onRefresh, query, onQuery }) {
+export default function LeadsTable({ leads, statusFilter, onFilter, sourceFilter, onSourceFilter, onOpen, onRefresh, query, onQuery, onAddLead, onImportFile, importing }) {
+  const fileInputRef = useRef(null);
+  const handleFileChange = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // allow re-selecting the same file
+    if (file) onImportFile(file);
+  };
+
   const q = (query || "").toLowerCase();
   const filtered = leads.filter(
     (l) =>
@@ -56,6 +63,24 @@ export default function LeadsTable({ leads, statusFilter, onFilter, sourceFilter
           </select>
           <button onClick={onRefresh} className="text-sm bg-slate-900 text-white px-3 py-1 rounded">
             Refresh
+          </button>
+          <button onClick={onAddLead} className="text-sm bg-blue-600 text-white px-3 py-1 rounded">
+            + Add Lead
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".xlsx,.xlsm"
+            onChange={handleFileChange}
+            className="hidden"
+          />
+          <button
+            onClick={() => fileInputRef.current?.click()}
+            disabled={importing}
+            className="text-sm bg-indigo-600 text-white px-3 py-1 rounded disabled:opacity-50"
+            title="Upload an .xlsx with columns: full_name, company_name, email, phone, annual_revenue, growth_challenge, lead_source"
+          >
+            {importing ? "Uploading…" : "⬆ Upload Excel"}
           </button>
           <button
             onClick={() => window.open(leadsExportUrl(statusFilter, sourceFilter), "_blank")}

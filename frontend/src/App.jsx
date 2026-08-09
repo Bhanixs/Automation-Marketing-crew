@@ -1,13 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
-  approveItem, getApprovals, getLeadDetail, getLeads, getStats,
-  rejectItem, runAgent, submitCommunication, submitProposal,
+  approveItem, createLead, getApprovals, getLeadDetail, getLeads, getStats,
+  importLeads, rejectItem, runAgent, submitCommunication, submitProposal,
 } from "./api.js";
 import StatCards from "./components/StatCards.jsx";
 import LeadProgress from "./components/LeadProgress.jsx";
 import Approvals from "./components/Approvals.jsx";
 import LeadsTable from "./components/LeadsTable.jsx";
 import LeadDrawer from "./components/LeadDrawer.jsx";
+import AddLeadModal from "./components/AddLeadModal.jsx";
 
 const TOAST_COLORS = { info: "bg-slate-800", ok: "bg-emerald-600", warn: "bg-amber-600", err: "bg-red-600" };
 
@@ -26,6 +27,8 @@ export default function App() {
   const [detailLoading, setDetailLoading] = useState(false);
   const [openId, setOpenId] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [addLeadOpen, setAddLeadOpen] = useState(false);
+  const [importing, setImporting] = useState(false);
 
   const knownLeads = useRef(new Set());
   const firstLoad = useRef(true);
@@ -105,6 +108,26 @@ export default function App() {
     try { await submitProposal(pid); toast("Proposal queued", "ok"); refresh(); if (openId) openLead(openId); }
     catch (e) { toast(e.message, "err"); } finally { setBusy(false); }
   };
+  const onCreateLead = async (payload) => {
+    await createLead(payload);
+    toast("Lead created", "ok");
+    refresh();
+  };
+  const onImportFile = async (file) => {
+    setImporting(true);
+    toast(`Uploading ${file.name}…`);
+    try {
+      const result = await importLeads(file);
+      const parts = [`${result.created_count} lead(s) created`];
+      if (result.failed_count) parts.push(`${result.failed_count} row(s) skipped`);
+      toast(parts.join(", "), result.failed_count ? "warn" : "ok");
+      refresh();
+    } catch (e) {
+      toast("Import failed: " + e.message, "err");
+    } finally {
+      setImporting(false);
+    }
+  };
   const onSubmitCommunication = async (cid) => {
     setBusy(true);
     try { await submitCommunication(cid); toast("Email queued", "ok"); refresh(); if (openId) openLead(openId); }
@@ -157,8 +180,15 @@ export default function App() {
           onRefresh={refresh}
           query={query}
           onQuery={setQuery}
+          onAddLead={() => setAddLeadOpen(true)}
+          onImportFile={onImportFile}
+          importing={importing}
         />
       </main>
+
+      {addLeadOpen && (
+        <AddLeadModal onClose={() => setAddLeadOpen(false)} onCreate={onCreateLead} />
+      )}
 
       {openId && (
         <LeadDrawer

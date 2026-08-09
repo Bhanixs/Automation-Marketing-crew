@@ -122,6 +122,18 @@ class LeadService:
         )
         return updated or lead
 
+    async def bulk_create_and_qualify(self, payloads: list[LeadCreate]) -> list[Lead]:
+        """Create + qualify a batch of leads sequentially (one at a time).
+
+        Sequential on purpose: each qualification is a real LLM call, and
+        running them concurrently would blow through free-tier per-minute
+        token budgets. Callers should keep batches to a reasonable size.
+        """
+        results: list[Lead] = []
+        for payload in payloads:
+            results.append(await self.create_and_qualify(payload))
+        return results
+
     async def get(self, lead_id: str) -> Optional[Lead]:
         return await self.lead_repo.get(lead_id)
 

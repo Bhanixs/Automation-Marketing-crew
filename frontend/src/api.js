@@ -39,6 +39,24 @@ export const getLeads = (status, source) => {
   return api("/dashboard/leads" + (qs ? `?${qs}` : ""));
 };
 export const getLeadDetail = (id) => api(`/dashboard/leads/${id}`);
+export const createLead = (payload) =>
+  api("/leads", { method: "POST", body: JSON.stringify(payload) });
+
+export const importLeads = async (file) => {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch(BASE + "/leads/import", { method: "POST", body: form });
+  if (!res.ok) {
+    let message = `HTTP ${res.status}`;
+    try {
+      message = (await res.json()).error?.message || message;
+    } catch {
+      /* ignore */
+    }
+    throw new Error(message);
+  }
+  return res.json();
+};
 export const getApprovals = () => api("/approvals");
 
 export const approveItem = (id) =>

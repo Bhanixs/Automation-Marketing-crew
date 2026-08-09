@@ -14,13 +14,18 @@ from __future__ import annotations
 
 from typing import Optional
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, File, Query, UploadFile, status
 
-from app.core.exceptions import NotFoundError
+from app.core.exceptions import NotFoundError, ValidationError
 from app.schemas.lead import Lead, LeadCreate, LeadStatus, WebsiteLeadForm
+from app.services.import_service import parse_leads_workbook
 from app.services.lead_service import LeadService
 
 router = APIRouter()
+
+# Cap batch size so a single upload can't tie up the request for too long —
+# each row runs a real (synchronous) AI qualification call.
+_MAX_IMPORT_ROWS = 50
 
 
 @router.post("/website-form", status_code=status.HTTP_201_CREATED,
@@ -39,6 +44,30 @@ async def create_lead(payload: LeadCreate) -> dict:
     service = LeadService()
     lead = await service.create_and_qualify(payload)
     return lead.model_dump(mode="json")
+
+
+@router.post("/import", status_code=status.HTTP_201_CREATED,
+             summary="Bulk-create leads from an uploaded .xlsx file")
+async def import_leads(file: UploadFile = File(...)) -> dict:
+    content = await file.read()
+    leads, parse_errors = parse_leads_workbook(content)
+
+    if len(leads) > _MAX_IMPORT_ROWS:
+        raise ValidationError(
+            f"Too many rows ({len(leads)}). Split uploads into batches of "
+            f"{_MAX_IMPORT_ROWS} or fewer — each lead runs a live AI "
+            f"qualification call."
+        )
+
+    service = LeadService()
+    created = await service.bulk_create_and_qualify(leads)
+
+    return {
+        "created_count": len(created),
+        "failed_count": len(parse_errors),
+        "created": [lead.model_dump(mode="json") for lead in created],
+        "errors": parse_errors,
+    }
 
 
 @router.get("/{lead_id}", summary="Get a single lead")
