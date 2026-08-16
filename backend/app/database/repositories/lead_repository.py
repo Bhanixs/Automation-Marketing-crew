@@ -39,3 +39,14 @@ class LeadRepository(BaseRepository[Lead]):
     async def list_by_status(self, status: LeadStatus, *, limit: int = 50) -> list[Lead]:
         value = status.value if isinstance(status, LeadStatus) else status
         return await self.list({"status": value}, limit=limit)
+
+    async def get_by_whatsapp_number(self, whatsapp_number: str) -> Optional[Lead]:
+        """Find the most recent lead with this WhatsApp/phone number, if any."""
+        doc = await self.collection.find_one(
+            {"$or": [
+                {"contact_info.whatsapp_number": whatsapp_number},
+                {"contact_info.phone": whatsapp_number},
+            ]},
+            sort=[("created_at", -1)],
+        )
+        return self._to_model(doc) if doc else None

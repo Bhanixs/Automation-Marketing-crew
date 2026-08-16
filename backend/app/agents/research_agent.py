@@ -9,6 +9,7 @@ Runs at a moderate temperature — grounded, but able to phrase insights well.
 from __future__ import annotations
 
 from app.agents.base_agent import BaseAgent
+from app.prompts.overrides import get_backstory
 from app.prompts.research_prompts import (
     RESEARCH_BACKSTORY,
     RESEARCH_GOAL,
@@ -36,7 +37,7 @@ class ResearchAgent(BaseAgent):
 
     @property
     def backstory(self) -> str:
-        return RESEARCH_BACKSTORY
+        return get_backstory(self.name, RESEARCH_BACKSTORY)
 
     def synthesize(
         self, lead: Lead, vertical: ServiceVertical, search_context: str

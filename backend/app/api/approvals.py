@@ -13,19 +13,16 @@ from __future__ import annotations
 
 from typing import Optional
 
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Depends, status
 from pydantic import BaseModel, Field
 
-from app.core.config import settings
+from app.core.auth import CurrentUser, get_current_user
 from app.services.approval_service import ApprovalService
 
 router = APIRouter()
 
 
 class ApproveBody(BaseModel):
-    actioned_by: Optional[str] = Field(
-        default=None, description="Who approved (defaults to the configured CEO)."
-    )
     notes: Optional[str] = None
     edited_content: Optional[dict] = Field(
         default=None,
@@ -34,7 +31,6 @@ class ApproveBody(BaseModel):
 
 
 class RejectBody(BaseModel):
-    actioned_by: Optional[str] = None
     reason: str = Field(description="Why the item was rejected (required).")
 
 
@@ -71,22 +67,30 @@ async def get_approval(approval_id: str) -> dict:
 
 
 # --- decisions -----------------------------------------------------------
-@router.put("/{approval_id}/approve", summary="Approve an item (CEO)")
-async def approve(approval_id: str, body: ApproveBody) -> dict:
+@router.put("/{approval_id}/approve", summary="Approve an item")
+async def approve(
+    approval_id: str,
+    body: ApproveBody,
+    user: CurrentUser = Depends(get_current_user),
+) -> dict:
     request = await ApprovalService().approve(
         approval_id,
-        actioned_by=body.actioned_by or settings.CEO_NAME,
+        actioned_by=user.display_name,
         notes=body.notes,
         edited_content=body.edited_content,
     )
     return request.model_dump(mode="json")
 
 
-@router.put("/{approval_id}/reject", summary="Reject an item with a reason (CEO)")
-async def reject(approval_id: str, body: RejectBody) -> dict:
+@router.put("/{approval_id}/reject", summary="Reject an item with a reason")
+async def reject(
+    approval_id: str,
+    body: RejectBody,
+    user: CurrentUser = Depends(get_current_user),
+) -> dict:
     request = await ApprovalService().reject(
         approval_id,
-        actioned_by=body.actioned_by or settings.CEO_NAME,
+        actioned_by=user.display_name,
         reason=body.reason,
     )
     return request.model_dump(mode="json")

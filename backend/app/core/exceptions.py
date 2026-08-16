@@ -65,6 +65,20 @@ class DatabaseError(CraventError):
     error_code = "database_error"
 
 
+class AuthenticationError(CraventError):
+    """The request has no valid identity (missing/invalid/expired token)."""
+
+    status_code = status.HTTP_401_UNAUTHORIZED
+    error_code = "authentication_error"
+
+
+class AuthorizationError(CraventError):
+    """The request has a valid identity but lacks permission for this action."""
+
+    status_code = status.HTTP_403_FORBIDDEN
+    error_code = "authorization_error"
+
+
 def _error_payload(error_code: str, message: str, details: Any = None) -> dict:
     body: dict[str, Any] = {"error": {"code": error_code, "message": message}}
     if details is not None:

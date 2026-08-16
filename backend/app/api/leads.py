@@ -5,6 +5,7 @@ Lead API endpoints.
   POST /leads               — internal/manual lead creation + qualify
   GET  /leads/{lead_id}     — fetch a single lead
   GET  /leads               — list leads (optionally filtered by status)
+  PATCH /leads/{lead_id}/status — manually move a lead to a new status
 
 Creating a lead runs AI qualification synchronously and returns the qualified
 lead (per the chosen synchronous-but-async-ready execution model).
@@ -14,8 +15,10 @@ from __future__ import annotations
 
 from typing import Optional
 
-from fastapi import APIRouter, File, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Query, UploadFile, status
+from pydantic import BaseModel, Field
 
+from app.core.auth import CurrentUser, get_current_user
 from app.core.exceptions import NotFoundError, ValidationError
 from app.schemas.lead import Lead, LeadCreate, LeadStatus, WebsiteLeadForm
 from app.services.import_service import parse_leads_workbook
@@ -76,6 +79,24 @@ async def get_lead(lead_id: str) -> dict:
     lead = await service.get(lead_id)
     if lead is None:
         raise NotFoundError(f"Lead '{lead_id}' not found.")
+    return lead.model_dump(mode="json")
+
+
+class UpdateStatusBody(BaseModel):
+    status: LeadStatus
+    notes: Optional[str] = Field(default=None, description="Optional reason/context for the move.")
+
+
+@router.patch("/{lead_id}/status", summary="Manually move a lead to a new status")
+async def update_lead_status(
+    lead_id: str,
+    body: UpdateStatusBody,
+    user: CurrentUser = Depends(get_current_user),
+) -> dict:
+    service = LeadService()
+    lead = await service.update_status(
+        lead_id, body.status, actioned_by=user.display_name, notes=body.notes
+    )
     return lead.model_dump(mode="json")
 
 

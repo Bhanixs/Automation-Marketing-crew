@@ -9,6 +9,7 @@ temperature for consistent, deterministic scoring.
 from __future__ import annotations
 
 from app.agents.base_agent import BaseAgent
+from app.prompts.overrides import get_backstory
 from app.prompts.lead_qualification_prompts import (
     QUALIFICATION_BACKSTORY,
     QUALIFICATION_GOAL,
@@ -38,7 +39,7 @@ class LeadIntelligenceAgent(BaseAgent):
 
     @property
     def backstory(self) -> str:
-        return QUALIFICATION_BACKSTORY
+        return get_backstory(self.name, QUALIFICATION_BACKSTORY)
 
     def qualify(self, lead: Lead) -> LeadQualificationResult:
         """Run qualification for a single lead (blocking; call via a thread)."""

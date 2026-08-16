@@ -11,8 +11,16 @@ number from configuration and appending the vertical-specific clause.
 from __future__ import annotations
 
 from app.core.config import settings
+from app.core.config_cache import get_config_cache
 from app.schemas.common import ServiceVertical
+from app.schemas.config_override import ConfigOverrideType
 from app.schemas.proposal import LegalClauses
+
+# The mandatory-clause fields an admin can override, keyed "mandatory" in the cache.
+_MANDATORY_FIELDS = {
+    "validity_period", "payment_terms", "confidentiality", "intellectual_property",
+    "termination_clause", "limitation_of_liability", "scope_changes", "approval_process",
+}
 
 # Standard clauses (verbatim from the requirements doc).
 _VALIDITY = "This proposal is valid for 30 days from the date of issue."
@@ -68,6 +76,27 @@ _VERTICAL_CLAUSE: dict[ServiceVertical, str] = {
 }
 
 
+def mandatory_clause_defaults() -> dict[str, str]:
+    """The hardcoded default text for every mandatory clause (admin panel read)."""
+    return {
+        "validity_period": _VALIDITY,
+        "payment_terms": _PAYMENT,
+        "confidentiality": _CONFIDENTIALITY,
+        "intellectual_property": _IP,
+        "termination_clause": _TERMINATION,
+        "limitation_of_liability": _LIABILITY,
+        "scope_changes": _SCOPE_CHANGES,
+        "approval_process": _APPROVAL_PROCESS,
+    }
+
+
+def vertical_clause_default(vertical: ServiceVertical | str) -> str:
+    """The hardcoded default industry-specific clause for a vertical."""
+    if not isinstance(vertical, ServiceVertical):
+        vertical = ServiceVertical(vertical)
+    return _VERTICAL_CLAUSE.get(vertical, "")
+
+
 def _gst_information() -> str:
     """GST clause; includes the configured GST number when available."""
     if settings.COMPANY_GST_NUMBER:
@@ -79,19 +108,37 @@ def _gst_information() -> str:
 
 
 def build_legal_clauses(vertical: ServiceVertical | str) -> LegalClauses:
-    """Return the fully populated mandatory legal clauses for a vertical."""
+    """Return the fully populated mandatory legal clauses for a vertical.
+
+    Any admin-edited clause text (via the config-override cache) takes
+    precedence over the hardcoded default for that field.
+    """
     if not isinstance(vertical, ServiceVertical):
         vertical = ServiceVertical(vertical)
 
+    cache = get_config_cache()
+    mandatory_patch = cache.get(ConfigOverrideType.LEGAL_CLAUSE, "mandatory")
+    mandatory_patch = {k: v for k, v in mandatory_patch.items() if k in _MANDATORY_FIELDS}
+
+    vertical_patch = cache.get(ConfigOverrideType.LEGAL_CLAUSE, f"vertical:{vertical.value}")
+    industry_clause = vertical_patch.get(
+        "industry_specific_clause", _VERTICAL_CLAUSE.get(vertical)
+    )
+
+    defaults = {
+        "validity_period": _VALIDITY,
+        "payment_terms": _PAYMENT,
+        "confidentiality": _CONFIDENTIALITY,
+        "intellectual_property": _IP,
+        "termination_clause": _TERMINATION,
+        "limitation_of_liability": _LIABILITY,
+        "scope_changes": _SCOPE_CHANGES,
+        "approval_process": _APPROVAL_PROCESS,
+    }
+    defaults.update(mandatory_patch)
+
     return LegalClauses(
-        validity_period=_VALIDITY,
-        payment_terms=_PAYMENT,
-        confidentiality=_CONFIDENTIALITY,
-        intellectual_property=_IP,
-        termination_clause=_TERMINATION,
-        limitation_of_liability=_LIABILITY,
-        scope_changes=_SCOPE_CHANGES,
-        approval_process=_APPROVAL_PROCESS,
+        **defaults,
         gst_information=_gst_information(),
-        industry_specific_clause=_VERTICAL_CLAUSE.get(vertical),
+        industry_specific_clause=industry_clause,
     )

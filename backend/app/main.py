@@ -17,9 +17,10 @@ from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import __version__
-from app.api import health
+from app.api import health, webhooks
 from app.api.router import api_router
 from app.core.config import settings
+from app.core.config_cache import get_config_cache
 from app.core.exceptions import register_exception_handlers
 from app.core.logging_config import configure_logging, get_logger
 from app.database.connection import (
@@ -41,6 +42,7 @@ async def lifespan(_: FastAPI):
     connected = await connect_to_mongo()
     if connected:
         await ensure_indexes(get_database())
+        await get_config_cache().reload()
 
     yield
 
@@ -75,6 +77,9 @@ def create_app() -> FastAPI:
     # Health + versioned feature endpoints.
     app.include_router(health.router)
     app.include_router(api_router, prefix=settings.API_V1_PREFIX)
+    # Inbound webhooks — NOT behind Clerk auth (external services); own
+    # shared-secret check inside each route instead.
+    app.include_router(webhooks.router, prefix=f"{settings.API_V1_PREFIX}/webhooks", tags=["webhooks"])
 
     # Serve the CEO dashboard (static, no build step) and redirect root to it.
     static_dir = Path(__file__).resolve().parent / "static"

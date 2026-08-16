@@ -1,5 +1,5 @@
 import React, { useRef } from "react";
-import { leadsExportUrl, leadPdfUrl } from "../api.js";
+import { downloadFile, leadsExportUrl, leadPdfUrl } from "../api.js";
 import { Badge, fmtDate } from "../ui.jsx";
 
 const STATUSES = [
@@ -83,7 +83,7 @@ export default function LeadsTable({ leads, statusFilter, onFilter, sourceFilter
             {importing ? "Uploading…" : "⬆ Upload Excel"}
           </button>
           <button
-            onClick={() => window.open(leadsExportUrl(statusFilter, sourceFilter), "_blank")}
+            onClick={() => downloadFile(leadsExportUrl(statusFilter, sourceFilter), "cravent-leads.xlsx")}
             className="text-sm bg-emerald-600 text-white px-3 py-1 rounded"
             title="Download a full per-lead report (.xlsx) for the current filters"
           >
@@ -128,7 +128,7 @@ export default function LeadsTable({ leads, statusFilter, onFilter, sourceFilter
                 <td className="pr-3 text-xs text-slate-500">{fmtDate(l.created_at)}</td>
                 <td className="pr-3">
                   <button
-                    onClick={(e) => { e.stopPropagation(); window.open(leadPdfUrl(l.id), "_blank"); }}
+                    onClick={(e) => { e.stopPropagation(); downloadFile(leadPdfUrl(l.id), `${l.business_info.company_name}.pdf`); }}
                     className="text-xs text-blue-600 hover:underline"
                     title="Download this lead's PDF report"
                   >

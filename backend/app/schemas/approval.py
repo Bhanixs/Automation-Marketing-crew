@@ -60,6 +60,7 @@ class ActivityEventType(str, Enum):
     APPROVED = "approved"
     REJECTED = "rejected"
     STATUS_CHANGED = "status_changed"
+    WHATSAPP_RECEIVED = "whatsapp_received"
     ERROR = "error"
 
 

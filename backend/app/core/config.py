@@ -98,11 +98,45 @@ class Settings(BaseSettings):
     COMPANY_GST_NUMBER: Optional[str] = None
     DEFAULT_GST_PERCENTAGE: float = Field(default=18.0, ge=0.0, le=100.0)
 
+    # --- Auth (Clerk) -------------------------------------------------------
+    # Every /api/v1/* route requires a valid Clerk session JWT. We verify it
+    # ourselves against Clerk's public JWKS (no Clerk backend SDK / secret key
+    # needed just to authenticate requests).
+    #   CLERK_ISSUER   e.g. https://useful-possum-1774.clerk.accounts.dev
+    #   CLERK_JWKS_URL e.g. https://useful-possum-1774.clerk.accounts.dev/.well-known/jwks.json
+    CLERK_ISSUER: Optional[str] = None
+    CLERK_JWKS_URL: Optional[str] = None
+    # Comma-separated Clerk user IDs (user_xxx) granted the "admin" role
+    # (Phase 3 config panel). Everyone else with a valid token is "operator".
+    CLERK_ADMIN_USER_IDS: str = ""
+
+    # --- Twenty CRM sync (Phase 3b) -----------------------------------------
+    # Optional: if unset, sync is a no-op (leads still work, just not mirrored
+    # into the CRM UI). Never let Twenty being down block our own pipeline.
+    TWENTY_API_URL: Optional[str] = None
+    TWENTY_API_KEY: Optional[str] = None
+
+    # --- WhatsApp (Gupshup Partner API, Phase 4) ----------------------------
+    # Mirrors the EMAIL_SENDING_ENABLED convention: sends must be explicitly
+    # turned on, and only APPROVED drafts can go out (see communication_service.py).
+    WHATSAPP_SENDING_ENABLED: bool = False
+    GUPSHUP_API_KEY: Optional[str] = None
+    GUPSHUP_APP_ID: Optional[str] = None
+    GUPSHUP_SOURCE_NUMBER: Optional[str] = None
+    # Shared secret configured as a custom header in Gupshup's webhook setup
+    # ("Includes headers" checkbox) — the only auth an external webhook can
+    # do, since it can't hold a Clerk session.
+    WHATSAPP_WEBHOOK_SECRET: Optional[str] = None
+
     # --- Validation -------------------------------------------------------
     @field_validator("MONGODB_URI", "GEMINI_API_KEY", "OPENAI_API_KEY",
                      "ANTHROPIC_API_KEY", "GROQ_API_KEY", "XAI_API_KEY",
                      "TAVILY_API_KEY", "CEO_WHATSAPP", "COMPANY_GST_NUMBER",
                      "SMTP_USERNAME", "SMTP_PASSWORD", "EMAIL_FROM",
+                     "CLERK_ISSUER", "CLERK_JWKS_URL",
+                     "TWENTY_API_URL", "TWENTY_API_KEY",
+                     "GUPSHUP_API_KEY", "GUPSHUP_APP_ID", "GUPSHUP_SOURCE_NUMBER",
+                     "WHATSAPP_WEBHOOK_SECRET",
                      mode="before")
     @classmethod
     def _empty_string_to_none(cls, value: object) -> object:
@@ -119,6 +153,24 @@ class Settings(BaseSettings):
     @property
     def allowed_origins_list(self) -> list[str]:
         return [origin.strip() for origin in self.ALLOWED_ORIGINS.split(",") if origin.strip()]
+
+    @property
+    def clerk_admin_user_ids(self) -> set[str]:
+        return {uid.strip() for uid in self.CLERK_ADMIN_USER_IDS.split(",") if uid.strip()}
+
+    def require_clerk_config(self) -> None:
+        """Ensure Clerk verification is configured before the app serves any request."""
+        missing = [
+            name for name, value in (
+                ("CLERK_ISSUER", self.CLERK_ISSUER),
+                ("CLERK_JWKS_URL", self.CLERK_JWKS_URL),
+            ) if not value
+        ]
+        if missing:
+            raise RuntimeError(
+                f"Auth requires {', '.join(missing)} in .env — copy them from your "
+                f"Clerk dashboard (API Keys / Show JWKS URL)."
+            )
 
     @property
     def active_llm_api_key(self) -> Optional[str]:
@@ -176,6 +228,20 @@ class Settings(BaseSettings):
             raise RuntimeError(
                 f"Email sending requires {', '.join(missing)} in .env "
                 f"(use a Gmail App Password for SMTP_PASSWORD)."
+            )
+
+    def require_gupshup(self) -> None:
+        """Ensure Gupshup is configured before attempting to send WhatsApp."""
+        missing = [
+            name for name, value in (
+                ("GUPSHUP_API_KEY", self.GUPSHUP_API_KEY),
+                ("GUPSHUP_APP_ID", self.GUPSHUP_APP_ID),
+                ("GUPSHUP_SOURCE_NUMBER", self.GUPSHUP_SOURCE_NUMBER),
+            ) if not value
+        ]
+        if missing:
+            raise RuntimeError(
+                f"WhatsApp sending requires {', '.join(missing)} in .env."
             )
 
 

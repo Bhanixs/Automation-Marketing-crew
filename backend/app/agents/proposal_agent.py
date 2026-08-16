@@ -10,6 +10,7 @@ long.
 from __future__ import annotations
 
 from app.agents.base_agent import BaseAgent
+from app.prompts.overrides import get_backstory
 from app.prompts.proposal_prompts import (
     PROPOSAL_BACKSTORY,
     PROPOSAL_GOAL,
@@ -39,7 +40,7 @@ class ProposalAgent(BaseAgent):
 
     @property
     def backstory(self) -> str:
-        return PROPOSAL_BACKSTORY
+        return get_backstory(self.name, PROPOSAL_BACKSTORY)
 
     def draft(
         self,

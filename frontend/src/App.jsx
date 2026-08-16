@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useAuth, useUser, UserButton } from "@clerk/clerk-react";
 import {
-  approveItem, createLead, getApprovals, getLeadDetail, getLeads, getStats,
-  importLeads, rejectItem, runAgent, submitCommunication, submitProposal,
+  approveItem, createLead, getApprovals, getLeadDetail, getLeads, getMe, getStats,
+  importLeads, rejectItem, runAgent, setTokenGetter, submitCommunication, submitProposal,
+  updateLeadStatus,
 } from "./api.js";
 import StatCards from "./components/StatCards.jsx";
 import LeadProgress from "./components/LeadProgress.jsx";
@@ -9,10 +11,27 @@ import Approvals from "./components/Approvals.jsx";
 import LeadsTable from "./components/LeadsTable.jsx";
 import LeadDrawer from "./components/LeadDrawer.jsx";
 import AddLeadModal from "./components/AddLeadModal.jsx";
+import AdminPanel from "./components/AdminPanel.jsx";
 
 const TOAST_COLORS = { info: "bg-slate-800", ok: "bg-emerald-600", warn: "bg-amber-600", err: "bg-red-600" };
 
 export default function App() {
+  const { getToken, isLoaded } = useAuth();
+  const { user } = useUser();
+
+  // Register the token getter once Clerk is ready — api.js has no hook
+  // access of its own, so every request pulls the current token through this.
+  useEffect(() => {
+    if (isLoaded) setTokenGetter(getToken);
+  }, [isLoaded, getToken]);
+
+  const [role, setRole] = useState(null);
+  const [adminOpen, setAdminOpen] = useState(false);
+  useEffect(() => {
+    if (!isLoaded) return;
+    getMe().then((me) => setRole(me.role)).catch(() => setRole(null));
+  }, [isLoaded]);
+
   const [stats, setStats] = useState(null);
   const [leads, setLeads] = useState([]);
   const [approvals, setApprovals] = useState([]);
@@ -65,10 +84,11 @@ export default function App() {
   }, [statusFilter, sourceFilter, toast]);
 
   useEffect(() => {
+    if (!isLoaded) return; // wait for the token getter to be registered first
     refresh();
     const t = setInterval(refresh, 10000);
     return () => clearInterval(t);
-  }, [refresh]);
+  }, [refresh, isLoaded]);
 
   const openLead = useCallback(async (id) => {
     setOpenId(id);
@@ -128,6 +148,20 @@ export default function App() {
       setImporting(false);
     }
   };
+  const onUpdateStatus = async (newStatus) => {
+    if (!openId) return;
+    setBusy(true);
+    try {
+      await updateLeadStatus(openId, newStatus);
+      toast(`Status → ${newStatus}`, "ok");
+      await openLead(openId);
+      refresh();
+    } catch (e) {
+      toast("Status change failed: " + e.message, "err");
+    } finally {
+      setBusy(false);
+    }
+  };
   const onSubmitCommunication = async (cid) => {
     setBusy(true);
     try { await submitCommunication(cid); toast("Email queued", "ok"); refresh(); if (openId) openLead(openId); }
@@ -161,6 +195,18 @@ export default function App() {
               </span>
             )}
           </div>
+          {role === "admin" && (
+            <button
+              onClick={() => setAdminOpen(true)}
+              className="text-xs bg-white/15 hover:bg-white/25 px-2 py-1 rounded"
+            >
+              ⚙ Admin
+            </button>
+          )}
+          <span className="text-xs text-slate-400">
+            {user?.primaryEmailAddress?.emailAddress || user?.fullName}
+          </span>
+          <UserButton afterSignOutUrl="/" />
         </div>
       </header>
 
@@ -190,6 +236,8 @@ export default function App() {
         <AddLeadModal onClose={() => setAddLeadOpen(false)} onCreate={onCreateLead} />
       )}
 
+      {adminOpen && <AdminPanel onClose={() => setAdminOpen(false)} toast={toast} />}
+
       {openId && (
         <LeadDrawer
           detail={detail}
@@ -198,6 +246,7 @@ export default function App() {
           onAct={onAct}
           onSubmitProposal={onSubmitProposal}
           onSubmitCommunication={onSubmitCommunication}
+          onUpdateStatus={onUpdateStatus}
           busy={busy}
         />
       )}

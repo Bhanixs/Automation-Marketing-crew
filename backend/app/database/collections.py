@@ -14,6 +14,7 @@ PROPOSALS = "proposals"
 COMMUNICATION_DRAFTS = "communication_drafts"
 APPROVAL_REQUESTS = "approval_requests"
 ACTIVITY_LOGS = "activity_logs"
+CONFIG_OVERRIDES = "config_overrides"  # admin-editable pricing/clauses/prompt content
 
 # All collections, handy for iteration (e.g. index creation, diagnostics).
 ALL_COLLECTIONS: tuple[str, ...] = (
@@ -24,4 +25,5 @@ ALL_COLLECTIONS: tuple[str, ...] = (
     COMMUNICATION_DRAFTS,
     APPROVAL_REQUESTS,
     ACTIVITY_LOGS,
+    CONFIG_OVERRIDES,
 )

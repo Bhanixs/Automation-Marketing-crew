@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import Optional
 
 from app.agents.base_agent import BaseAgent
+from app.prompts.overrides import get_backstory
 from app.prompts.communication_prompts import (
     COMMUNICATION_BACKSTORY,
     COMMUNICATION_GOAL,
@@ -37,7 +38,7 @@ class CommunicationAgent(BaseAgent):
 
     @property
     def backstory(self) -> str:
-        return COMMUNICATION_BACKSTORY
+        return get_backstory(self.name, COMMUNICATION_BACKSTORY)
 
     def draft(
         self,

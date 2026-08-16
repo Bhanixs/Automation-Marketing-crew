@@ -22,6 +22,7 @@ from app.schemas.lead import (
     LeadStatus,
     LeadSubmission,
     WebsiteLeadForm,
+    WhatsAppFunnelStep,
     suggested_vertical_for_challenge,
 )
 from app.schemas.research import (
@@ -58,6 +59,11 @@ from app.schemas.approval import (
     ApprovalRequest,
     ApprovalStatus,
 )
+from app.schemas.config_override import (
+    ConfigOverride,
+    ConfigOverrideHistoryEntry,
+    ConfigOverrideType,
+)
 
 __all__ = [
     # common
@@ -66,7 +72,7 @@ __all__ = [
     "Lead", "LeadCreate", "LeadSubmission", "WebsiteLeadForm",
     "LeadQualificationResult", "ContactInfo", "BusinessInfo", "LeadInterest",
     "CampaignDetails", "LeadSource", "LeadStatus", "LeadPriority", "AnnualRevenue",
-    "GrowthChallenge", "suggested_vertical_for_challenge",
+    "GrowthChallenge", "suggested_vertical_for_challenge", "WhatsAppFunnelStep",
     # research
     "ResearchReport", "CompanyOverview", "Competitor", "ResearchSource",
     "BrandingDetails", "MarketingDetails", "StrategicDetails", "TechnologyDetails",
@@ -78,4 +84,6 @@ __all__ = [
     "EmailType", "CommunicationStatus",
     # approval / audit
     "ApprovalRequest", "ApprovalStatus", "ActivityLog", "ActivityEventType",
+    # config overrides (admin panel)
+    "ConfigOverride", "ConfigOverrideType", "ConfigOverrideHistoryEntry",
 ]

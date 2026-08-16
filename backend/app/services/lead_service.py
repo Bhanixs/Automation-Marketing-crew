@@ -18,7 +18,7 @@ import asyncio
 from typing import Optional
 
 from app.agents.lead_intelligence_agent import LeadIntelligenceAgent
-from app.core.exceptions import AgentError
+from app.core.exceptions import AgentError, NotFoundError, ValidationError
 from app.core.logging_config import get_logger
 from app.database.repositories import (
     ActivityLogRepository,
@@ -34,6 +34,9 @@ from app.schemas.lead import (
     LeadSubmission,
     WebsiteLeadForm,
 )
+from app.services.twenty_sync_service import sync_lead as sync_lead_to_twenty
+from app.utils.lead_scoring import compute_lead_score
+from app.utils.lead_status_transitions import is_valid_transition
 from app.utils.validators import normalize_indian_phone, truncate
 
 logger = get_logger(__name__)
@@ -81,6 +84,12 @@ class LeadService:
 
         return await self._qualify(saved)
 
+    async def requalify(self, lead: Lead) -> Lead:
+        """Re-run qualification on an already-persisted lead (e.g. a WhatsApp
+        lead whose description was just updated by a free-text reply).
+        """
+        return await self._qualify(lead)
+
     async def _qualify(self, lead: Lead) -> Lead:
         """Run qualification (in a thread) and persist the result."""
         try:
@@ -99,6 +108,11 @@ class LeadService:
             )
             # Lead remains saved (status NEW) for later retry.
             return lead
+
+        # The LLM's vertical/reasoning/qualified-decision stand; icp_match_score
+        # and priority are overwritten with the deterministic formula so the
+        # same lead always scores the same way (see utils/lead_scoring.py).
+        qualification.icp_match_score, qualification.priority = compute_lead_score(lead)
 
         updated = await self.lead_repo.set_qualification(lead.id, qualification)
 
@@ -120,7 +134,9 @@ class LeadService:
                 f"{qualification.qualification_notes}"
             ),
         )
-        return updated or lead
+        result = updated or lead
+        await sync_lead_to_twenty(result, lead_repo=self.lead_repo)
+        return result
 
     async def bulk_create_and_qualify(self, payloads: list[LeadCreate]) -> list[Lead]:
         """Create + qualify a batch of leads sequentially (one at a time).
@@ -136,6 +152,42 @@ class LeadService:
 
     async def get(self, lead_id: str) -> Optional[Lead]:
         return await self.lead_repo.get(lead_id)
+
+    async def update_status(
+        self,
+        lead_id: str,
+        new_status: LeadStatus,
+        *,
+        actioned_by: str,
+        notes: Optional[str] = None,
+    ) -> Lead:
+        """Manually move a lead to a new status, enforcing the state machine.
+
+        Raises NotFoundError if the lead doesn't exist, ValidationError if the
+        transition isn't legal from the lead's current status.
+        """
+        lead = await self.lead_repo.get(lead_id)
+        if lead is None:
+            raise NotFoundError(f"Lead '{lead_id}' not found.")
+
+        if not is_valid_transition(lead.status, new_status):
+            raise ValidationError(
+                f"Cannot move lead from '{lead.status}' to '{new_status}'."
+            )
+
+        updated = await self.lead_repo.update_status(lead_id, new_status)
+
+        old_value = lead.status.value if isinstance(lead.status, LeadStatus) else lead.status
+        new_value = new_status.value if isinstance(new_status, LeadStatus) else new_status
+        await self.activity_repo.log(
+            event_type=ActivityEventType.STATUS_CHANGED,
+            lead_id=lead_id,
+            input_summary=f"{old_value} -> {new_value}" + (f" ({notes})" if notes else ""),
+            output_summary=f"Status changed by {actioned_by}",
+        )
+        result = updated or lead
+        await sync_lead_to_twenty(result, lead_repo=self.lead_repo)
+        return result
 
     async def list(
         self,

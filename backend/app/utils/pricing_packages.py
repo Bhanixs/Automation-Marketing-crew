@@ -16,9 +16,14 @@ from typing import List, Optional
 from pydantic import Field
 
 from app.core.config import settings
+from app.core.config_cache import get_config_cache
 from app.core.exceptions import ValidationError
 from app.schemas.common import AppBaseModel, ServiceVertical
+from app.schemas.config_override import ConfigOverrideType
 from app.schemas.proposal import DeliveryTimeline, PricingPackage
+
+# Admin-editable fields for a pricing package override (see admin panel).
+_OVERRIDABLE_FIELDS = {"name", "price_min_inr", "price_max_inr", "deliverables"}
 
 
 class PackageCatalogEntry(AppBaseModel):
@@ -142,29 +147,53 @@ _CATALOG: list[PackageCatalogEntry] = [
     ),
 ]
 
-# Fast lookup by (lowercased) name and by key.
-_BY_NAME = {e.name.lower(): e for e in _CATALOG}
+# Fast lookup by key (source of truth for hardcoded defaults).
 _BY_KEY = {e.key: e for e in _CATALOG}
 
 
+def _with_override(entry: PackageCatalogEntry) -> PackageCatalogEntry:
+    """Merge any admin override for this key onto the hardcoded default."""
+    patch = get_config_cache().get(ConfigOverrideType.PRICING_PACKAGE, entry.key)
+    if not patch:
+        return entry
+    safe_patch = {k: v for k, v in patch.items() if k in _OVERRIDABLE_FIELDS}
+    return entry.model_copy(update=safe_patch) if safe_patch else entry
+
+
 def all_packages() -> list[PackageCatalogEntry]:
-    """Return every catalog entry."""
-    return list(_CATALOG)
+    """Return every catalog entry, with admin overrides applied."""
+    return [_with_override(e) for e in _CATALOG]
 
 
 def get_packages_for_vertical(vertical: ServiceVertical | str) -> list[PackageCatalogEntry]:
     """Return all packages for a vertical (accepts enum or value string)."""
     value = vertical.value if isinstance(vertical, ServiceVertical) else str(vertical)
-    return [e for e in _CATALOG if e.vertical == value]
+    return [_with_override(e) for e in _CATALOG if e.vertical == value]
 
 
 def get_package_by_name(name: str) -> Optional[PackageCatalogEntry]:
-    """Look up a package by display name (case-insensitive)."""
-    return _BY_NAME.get(name.strip().lower())
+    """Look up a package by display name (case-insensitive).
+
+    Matches against the *current* (override-applied) name, so a renamed
+    package is still findable by its new name — and also by its original
+    name, so in-flight references don't break mid-edit.
+    """
+    target = name.strip().lower()
+    for entry in _CATALOG:
+        current = _with_override(entry)
+        if entry.name.lower() == target or current.name.lower() == target:
+            return current
+    return None
 
 
 def get_package_by_key(key: str) -> Optional[PackageCatalogEntry]:
-    """Look up a package by its stable key."""
+    """Look up a package by its stable key, with admin overrides applied."""
+    entry = _BY_KEY.get(key)
+    return _with_override(entry) if entry else None
+
+
+def get_default_package_by_key(key: str) -> Optional[PackageCatalogEntry]:
+    """The hardcoded default entry (no admin override applied) — admin panel read."""
     return _BY_KEY.get(key)
 
 

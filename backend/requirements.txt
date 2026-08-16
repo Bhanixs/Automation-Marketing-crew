@@ -14,6 +14,9 @@ fastapi==0.115.6
 uvicorn[standard]==0.34.0
 python-multipart>=0.0.9  # required for file uploads (UploadFile / multipart forms)
 
+# --- Auth (Clerk session token verification via JWKS) ----------------------
+pyjwt[crypto]>=2.9,<3
+
 # --- Configuration & Validation -------------------------------------------
 pydantic>=2.10,<3
 pydantic-settings>=2.7,<3

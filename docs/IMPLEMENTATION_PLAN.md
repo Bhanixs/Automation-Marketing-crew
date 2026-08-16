@@ -1,0 +1,242 @@
+# Cravent AI Agent System — Implementation Plan
+
+Status: **Draft for approval** · Scope: **Internal-only tool** (confirmed 2026-08-15 — Cravent uses this to run its own lead pipeline; no multi-tenant/resale requirement, so no multi-tenancy or consent/GDPR work is in scope).
+
+This plan turns the gaps identified in the code audit (see conversation / `Files/` spec docs) into sequenced, testable phases. **A phase does not start until the previous phase's QA gate has passed.** No phase is "done" on the strength of code existing — it's done when its QA gate is demonstrated, in writing, in this document's checklist.
+
+---
+
+## 0. What's already real (do not rebuild)
+
+Confirmed by direct source-code audit, not docs:
+
+- MongoDB persistence (Motor, 7 collections, real indexes)
+- CrewAI + LiteLLM multi-provider LLM calls (Groq + Gemini keys already configured)
+- Tavily live web search for the Research Agent
+- SMTP email sending (real, gated behind `EMAIL_SENDING_ENABLED` + human approval)
+- Excel bulk import (real `openpyxl` parsing)
+- PDF generation (real `fpdf2`)
+- Dashboard KPIs (real Mongo aggregations, not fixtures)
+- Audit trail (`ActivityLog` on every stage transition)
+- Frontend (6 components, all wired to live endpoints)
+
+## 1. Confirmed gaps this plan closes
+
+| # | Gap | Priority | Phase |
+|---|---|---|---|
+| 1 | No authentication on any API route | P0 | Phase 1 |
+| 2 | No WhatsApp channel (email-only today) | P0 | Phase 4 |
+| 3 | Lead status frozen after `proposal_sent` — 6 of 9 states unreachable | P1 | Phase 2 |
+| 4 | Lead scoring is unweighted LLM judgment, not the specced deterministic model | P1 | Phase 2 |
+| 5 | Prompts / pricing / legal clauses are hardcoded Python — every content change needs a code deploy | P1 | Phase 3 |
+| 6 | No admin panel or admin-role auth for non-engineers to manage the above | P1 | Phase 3 |
+| 7 | Real LLM + Tavily call path is never exercised in CI (integration test mocks all 4 agents) | P1 | Phase 5 |
+| 8 | Separate CRM | — | **Out of scope** — internal-only; existing dashboard is the system of record, gap closed by Phase 2 status fix, not a new system |
+
+---
+
+## Phase 0 — Access & Prerequisites
+
+**Goal:** everything I need is in hand before Phase 1 starts, so no phase stalls mid-way waiting on an external account.
+
+### Already set (verified in `.env`, values not read)
+- `MONGODB_URI`, `MONGODB_DB_NAME`
+- `LLM_PROVIDER=groq` (+ `GROQ_API_KEY`), `GEMINI_API_KEY` also present as fallback
+- `TAVILY_API_KEY`
+- SMTP (`SMTP_HOST/PORT/USERNAME/PASSWORD`, `EMAIL_FROM`)
+- `COMPANY_NAME`, `CEO_NAME`, `COMPANY_LOCATION`, `COMPANY_WEBSITE`
+
+### Needed from you before the relevant phase starts
+
+| Item | Needed for | Notes |
+|---|---|---|
+| Decision: **Clerk** vs **Supabase Auth** | Phase 1 | Recommendation: Clerk — faster to wire into a FastAPI+React stack, generous free tier for a team this size. Confirm or override. |
+| Auth provider account + API keys (publishable + secret) | Phase 1 | You create the account (email/payment is yours); paste keys into `.env` — I don't need account-owner access, just the keys. |
+| `COMPANY_GST_NUMBER` (currently empty) | Phase 3 (pricing catalog needs it for real proposals) | Currently blank in `.env` |
+| `CEO_WHATSAPP` (currently empty) | Phase 4 | Needed for the business WhatsApp number application |
+| Decision: **WhatsApp BSP** — Gupshup / 360dialog / Twilio | Phase 4 | I'll research current pricing/limits per your earlier ask before you decide — flagging now because Meta business verification has an external lead time (days–weeks) and should start as early as possible, ideally in parallel with Phase 1–2, not blocking on them |
+| Meta Business Manager account + WhatsApp Business number | Phase 4 | You own this account; verification is done by you/Meta, I integrate once approved |
+| A real (or disposable) inbox + a real (or test) WhatsApp number for QA sends | Every phase's QA gate that touches sending | So "it sent" can be verified by actually receiving it, not just checking a 200 response |
+| Confirm: lead scoring signals | Phase 2 | The original 5-signal model (pricing-page views, demo requests, etc.) assumes web analytics tracking Cravent doesn't currently have. I'll propose a revised signal set using only data the system actually captures (source quality, ICP/firmographic fit, reply detected, lead completeness) — needs your sign-off before I code it, since it defines what "hot/warm/cold" means going forward. |
+| Confirm: admin-panel edit policy | Phase 3 | Should edits to prompts/pricing go live immediately, or draft → publish? (Recommended: draft → publish, so a half-finished edit can't go out mid-edit.) |
+| Hosting decision for backend | Ongoing | Railway MCP is already available to me — I can provision and deploy there directly once you say go, no separate account handoff needed. Vercel MCP available for frontend similarly. |
+
+### What I already have and will use without asking again
+- Full read/write access to this repo
+- Railway + Vercel MCP tools (can provision, deploy, set env vars, check logs directly)
+- Claude-in-Chrome browser automation (will use for manual QA passes — clicking through the actual admin panel, dashboard, and approval flows, not just curling the API)
+- MongoDB, LLM, Tavily, SMTP already live and usable for testing today
+
+---
+
+## Phase 1 — Security Foundation (Auth) · **P0, blocks everything after it**
+
+Every later phase adds either a new sensitive surface (admin panel) or a new send channel (WhatsApp) — both need auth to exist first.
+
+**1.1** Integrate chosen auth provider (Clerk or Supabase) into FastAPI as middleware; verify real tokens, not free-text.
+**1.2** Protect every existing route in `api/*.py` — no more open endpoints.
+**1.3** Replace free-text `actioned_by` on approvals with the verified identity from the auth token.
+**1.4** Add login flow to the React frontend; lock CORS to real origins outside dev.
+**1.5** Define two roles at the auth layer: `operator` (existing dashboard: leads, approvals) and `admin` (Phase 3 config panel) — build the role check now even though the admin panel doesn't exist yet, so Phase 3 just plugs into it.
+
+### QA Gate 1 (must pass before Phase 2 starts)
+- [x] Every route in `api/*.py` rejects unauthenticated requests — verified live (401 on `/leads`, `/me`, `/approvals/.../approve`)
+- [x] Approval action correctly records the real logged-in user — verified live: `actioned_by` = real Clerk `user_id`, not a client-supplied field
+- [ ] CORS wildcard confirmed removed outside `APP_ENV=development` — not yet needed (still dev-only), revisit at Phase 6 / deploy
+- [x] Manual pass in Chrome: signed in as `tech.teamixs1111@gmail.com`, real Approve button click, confirmed correct attribution end-to-end
+- [ ] No secret/key committed to git (grep pass on the diff) — pending final check before any commit
+- [ ] Minor polish (non-blocking): Clerk session token doesn't carry `email` claim yet, so `actioned_by` shows a raw Clerk ID instead of an email — cosmetic, fix via Clerk dashboard session customization whenever convenient
+
+---
+
+## Phase 2 — Lead Pipeline Correctness · **P1** · DONE 2026-08-16
+
+**2.1** Deterministic lead-scoring module (`utils/lead_scoring.py`): 4 weighted signals (ICP/vertical fit, budget, channel quality, submission intent) computed from real captured fields, overwriting the LLM's `icp_match_score`/`priority` after qualification — LLM keeps the judgment calls (vertical choice, reasoning, disqualification).
+**2.2** Full status state machine (`utils/lead_status_transitions.py`): explicit allowed-transitions graph, all 9 statuses reachable from NEW (verified by a reachability test), terminal states (`closed_won`, `disqualified`) locked, `closed_lost` can reopen into `nurture`. `PATCH /leads/{id}/status` endpoint, auth-protected, rejects illegal moves with a clear error.
+**2.3** Frontend: "Move to…" status selector in the lead drawer.
+
+### QA Gate 2
+- [x] Same lead, requalified twice with identical input, produces the identical score (`test_score_is_deterministic`)
+- [x] Every one of the 9 statuses is reachable via a real code path or the manual endpoint (`test_every_status_reachable_from_new_via_some_path`)
+- [x] Manual pass in Chrome: real UI status move (`proposal_sent → negotiation`) succeeded live; illegal move (`negotiation → contacted`) correctly rejected by the backend, no DB write, no audit entry
+- [x] 41/41 backend tests pass (33 pre-existing + 8 new for status transitions + 5 new for scoring, minus overlap)
+
+---
+
+## Phase 3 — Admin Panel & Config Management · **P1** · DONE 2026-08-16
+
+**Design simplification from the original plan** (called out transparently): rather than 3 separate collections with a draft/publish workflow, this shipped as a single `config_overrides` collection holding small, keyed **patches** on top of the hardcoded defaults — an empty DB reproduces the exact old behavior, so there's no seed/migration step. Every save is live immediately (no draft state), but the last 10 edits per key are kept as history, so a bad edit is a one-click **Revert**, not a support ticket. This is a deliberate scope cut for shippability; a full draft/publish flow can be added later if the immediate-live behavior proves risky in practice.
+
+**3.1** `ConfigOverride` schema + `config_overrides` collection (unique index on `type+key`).
+**3.2** In-memory `ConfigCache` (`core/config_cache.py`) — loaded at startup, reloaded on every admin save. Hot paths (pricing lookup, prompt construction) stay synchronous; they never touch the DB directly, only the cache.
+**3.3** Protected structure vs. editable content: **only each agent's `backstory`** is admin-editable — the task-description/expected-output strings that CrewAI parses into Pydantic schemas stay in code, untouchable from the panel. Pricing overrides are limited to `name`/`price_min_inr`/`price_max_inr`/`deliverables`; the vertical/timeline/recurring-flag fields stay fixed to avoid schema drift.
+**3.4** Admin CRUD API (`api/admin.py`, 10 routes, all `require_admin`-protected): pricing, legal clauses (mandatory + per-vertical), prompt backstories — each with get/update/revert.
+**3.5** Admin frontend (`AdminPanel.jsx`): 3-tab panel (Pricing / Legal Clauses / Prompts), gated behind an "⚙ Admin" button that only renders for `role === "admin"` (checked via `/me`).
+
+### QA Gate 3
+- [x] Editing a price in the admin panel changes it live, verified via real UI clicks (not injected calls) — `Rs.25,000 → Rs.32,000 → Rs.35,000`
+- [x] Editing prompt content doesn't touch the structural instructions (verified by construction — backstory is the only override point, task-building code is untouched)
+- [x] Revert restores the exact previous value (`35,000 → 32,000`), not the original default — one-step-back behavior confirmed live
+- [x] Non-admin role cannot reach admin routes (`require_admin` dependency, same pattern as Phase 1 auth)
+- [x] Manual pass in Chrome: edited pricing through the real UI, confirmed the change via a fresh read from the DB, reverted, confirmed again
+- [x] 54/54 backend tests pass, including 2 real-Mongo integration tests for the override repository and cache reload
+- [x] Caught and fixed a real bug during live testing (not just code review): `config_cache.py` crashed on `override.type.value` because this codebase's `use_enum_values=True` convention means persisted enum fields come back as plain strings, not enum instances — fixed, and a regression test now guards it specifically
+
+---
+
+## Phase 3b — Twenty CRM Integration (self-hosted) · DONE 2026-08-16
+
+Twenty deployed self-hosted on Railway (`ai-crew` project: server/worker/Postgres/Redis, all healthy). It does **not** replace the AI agent backend — Mongo stays the system the agents work against; this is a **one-way sync push** (our backend → Twenty) on lead create/qualify and on every status change.
+
+**Design decision beyond the original plan**: rather than lossy-mapping our 9 statuses onto Twenty's 5 default Opportunity stages (which also lack a "lost" stage), the stage field was extended via Twenty's metadata API to have the exact 10 `LeadStatus` values as options — a true 1:1 mapping (`lead.status.value.upper()` maps directly to `opportunity.stage`), no translation table to maintain or get out of sync.
+
+**3b.1** Deployed via Railway template `twenty-crm-production` — clean startup, no errors, storage/DB/redis pre-wired by the template.
+**3b.2** `utils/twenty_client.py` (thin REST wrapper, every call degrades to `None`/no-op on failure, never raises) + `services/twenty_sync_service.py` (maps `Lead` → Company/Person/Opportunity, creates once then reuses stored `twenty_*_id` fields on the Lead document for updates).
+**3b.3** Stage options extended to match `LeadStatus` exactly (see design decision above) — done via GraphQL metadata mutation, confirmed with a live query.
+**3b.4** Failure handling: `sync_lead()` wraps everything in try/except, logs a warning, and is a straight no-op if `TWENTY_API_URL`/`TWENTY_API_KEY` are unset — matches the existing "no inbound lead is ever lost" philosophy.
+
+### QA Gate 3b
+- [x] Creating a lead in our dashboard produces a matching Company+Person+Opportunity in Twenty — verified live (real UI lead creation → confirmed via Twenty REST API within seconds)
+- [x] A status change reflects correctly in Twenty — verified live on a **pre-existing** lead (retroactive backfill on first touch): `on_hold → nurture` in our UI produced `stage: "NURTURE"` in Twenty
+- [x] Twenty being unreachable does not block lead creation/qualification — enforced by construction (`sync_lead` never raises) + unit-tested (`test_sync_never_raises_when_twenty_client_errors`)
+- [x] Manual pass in Chrome + direct Twenty REST verification: full round trip confirmed in both directions, test data cleaned up after
+- [x] 4 new unit tests (mocked Twenty client, no network) + 58/58 full suite passing
+
+## Phase 4 — WhatsApp Integration · **P0** · IN PROGRESS 2026-08-16
+
+**Path taken**: Meta's direct Cloud API hit a hard account-restriction wall twice (new-account block, then a Business-Portfolio-level "not allowed to claim app" block). Switched to **Gupshup** as BSP — their Embedded Signup flow (Meta's official flow, embedded in Gupshup's UI) succeeded end-to-end: app **"cravent" is Live** on Gupshup's newer Partner API platform, real production number `919880543088`, not a sandbox.
+
+**4.0 — done, and actually delivers a real message**: `utils/whatsapp_client.py` built and config-wired (`GUPSHUP_API_KEY`/`GUPSHUP_APP_ID`/`GUPSHUP_SOURCE_NUMBER`, `WHATSAPP_SENDING_ENABLED` flag off by default, mirrors `EMAIL_SENDING_ENABLED`).
+
+Correction from initial build: first attempt targeted Gupshup's newer **Partner v3 API** (`partner.gupshup.io`) — auth passed but every send request was rejected with a generic, undiagnosable error despite matching the documented schema (the public docs kept returning identical template-message examples regardless of which endpoint page was fetched, which turned out to be unreliable). Switched to the **classic Enterprise API** (`api.gupshup.io/wa/api/v1/msg`, form-urlencoded body, `apikey` header) using the exact example Gupshup's own account-scoped Sandbox test panel generated — **confirmed with a real delivered WhatsApp message** (`messageId` returned, received on a real phone). Same `sk_` key works for both APIs; only the endpoint/format differ. 4 unit tests, 62/62 full suite passing, clean backend boot.
+
+**4.1** (still open) Inbound webhook endpoint — Gupshup posts inbound messages to a webhook URL we configure in their dashboard.
+**4.2** (still open) Outbound send wired into the existing draft → human-approval → send flow (mirroring `approval_service.py`'s email path) rather than a parallel one-off send.
+**4.3** (still open) Message template submission/approval for business-initiated sends outside the 24h session window (freeform text only works within that window).
+
+### QA Gate 4
+- [x] WhatsApp client authenticates against the real Gupshup API (confirmed live)
+- [x] A real outbound WhatsApp send delivers to a real phone — confirmed live 2026-08-16, `messageId` returned, message received
+- [x] A real WhatsApp message sent to the business number appears as a new lead / new inbound record — confirmed live in production 2026-08-16 (inbound "Hiii" → lead created → LLM-qualified → synced to Twenty, fully automatic)
+- [ ] A drafted outbound WhatsApp reply, approved in the dashboard, is actually received on a real test phone (needs 4.2 — the raw send works, still needs wiring into the approval flow)
+- [ ] Response-time from inbound message to draft-ready is measured and logged (spec target: <90s)
+- [ ] Manual pass in Chrome + a real phone: full round trip, inbound → draft → approve → outbound received
+
+---
+
+## Phase 4.4 — WhatsApp Qualification Funnel · planned 2026-08-16, not yet built
+
+**Problem this solves:** a bare "thanks, we'll get back to you" doesn't tell us whether someone is a real prospect or just said hi. Design brainstormed and agreed with the user before writing any code:
+
+**Core principle: qualify → score → route, in that order — never offer "want a call?" before we've earned the right to ask.** Offering a call as the *first* branch (as originally proposed) was rejected — tapping "yes I want to talk" doesn't mean someone is a fit, it just means they tapped a button. Qualification has to come first.
+
+**The funnel (button-driven, zero LLM cost, deterministic):**
+1. **Immediately on inbound message**: send acknowledgment + first question as WhatsApp interactive buttons — *"What are you looking to grow?"* → Branding / Marketing / Strategy / Tech / Not sure yet. This is the exact same `growth_challenge` → vertical mapping the website form already captures.
+2. **On tap**: send the second question — *"When are you looking to get started?"* → Right away / Next few months / Just exploring. This fills `LeadInterest.timeline`, a field that already exists in the schema but nothing currently populates from WhatsApp or the website form.
+3. **Score using the existing Phase 2 deterministic scorer** (`utils/lead_scoring.py`) — not a second, parallel scoring system. Both the button path and the free-text/LLM path write into the same schema fields and go through the same formula, so "is this a good lead" never has two different answers depending on how someone replied.
+4. **Route by score**:
+   - **Hot** → *now* offer the call (*"This sounds like exactly what we help with — want us to give you a call?"*), and on yes, flag it for a real human phone call (not more bot messages) — this is "tier 2."
+   - **Warm** → hand off to a substantive AI-drafted reply, gated behind approval exactly like email (depends on 4.2).
+   - **Cold / not a lead** → one polite closing message, logged, no further automated push — same outcome the LLM already reaches today for something like "Hiii," just arrived at via structured taps instead of free text.
+
+**Free text always escapes to the existing LLM path.** If someone ignores the buttons and types a full sentence instead, the bot does **not** nag them to tap something — it drops out of the scripted funnel and hands their message to the LLM qualification that already exists today (the exact flow that currently handles every inbound message). Both paths converge on the same fields and the same scorer; buttons are just a faster way to fill them than making the LLM infer from prose. If the LLM's `confidence_score` on a free-text answer comes back low, fall back to one clarifying button rather than guessing — `confidence_score` already exists on the qualification output and currently goes unused.
+
+**Deliberately excluded for now**: asking about budget through the bot. That's a question for a human on a call, not a menu — asking it too early via chat risks feeling transactional. Deferred to the actual call once a lead is already hot.
+
+### Sub-phases
+**4.4.1** Conversation-state tracking: a small field on `Lead` (e.g. `whatsapp_funnel_step`) so the webhook knows which question was just answered — `awaiting_vertical` → `awaiting_timeline` → `awaiting_call_offer` → `done`/cleared (cleared immediately if free text arrives, handing off to the LLM path).
+**4.4.2** **Verify live, before building anything else**: does Gupshup's classic API (`api.gupshup.io/wa/api/v1/msg`, the one already confirmed working) actually support WhatsApp interactive button messages? If not, fall back to a numbered-reply text convention ("Reply 1, 2, or 3") — still deterministic, just less polished. Same verify-before-code discipline as every other integration this session.
+**4.4.3** Send Step 1 buttons on new-lead creation (replaces the current silent webhook ack).
+**4.4.4** Extend the inbound webhook parser to branch on payload shape: button-tap reply vs. free text vs. no active funnel (ordinary follow-up message on an already-qualified lead, just logged as today).
+**4.4.5** Send Step 2 buttons on Step 1's reply.
+**4.4.6** Extend `compute_lead_score` (Phase 2) to factor in `timeline` — carefully, without breaking the 41 existing scoring/status tests.
+**4.4.7** Routing actions: hot → call-request flag + notification; warm → queue for AI draft (depends on 4.2); cold → closing message.
+**4.4.8** Tests: state-transition unit tests (button path), free-text-escape unit tests, scorer-with-timeline tests, then a real live end-to-end pass (send real button taps against the deployed webhook, same way the plain-text flow was verified) before calling this done.
+
+### QA Gate 4.4
+- [ ] Confirmed live whether Gupshup's classic API supports interactive buttons (or the numbered-reply fallback is implemented instead)
+- [ ] Full button-tap path verified live: two taps → correct vertical+timeline stored → correct score → correct routing message sent
+- [ ] Free-text-escape path verified live: typing at any funnel step hands off to the existing LLM qualification correctly, no lead ever gets stuck waiting on a button that never comes
+- [ ] Hot-path call request correctly flagged/notified with high priority
+- [ ] Cold/disqualified path sends exactly one closing message, no repeat pinging
+- [ ] All new + existing tests pass; clean boot locally and on Railway after deploy
+
+---
+
+## Phase 5 — CI / Testing Hardening · **P1**
+
+**5.1** Add a gated integration test that runs the real CrewAI + Tavily path (not mocked) against a cheap model — run on-demand / scheduled, not on every commit, to control cost, but run at least once before Phase 6 sign-off.
+**5.2** Excel import edge cases: malformed rows, bad encoding, >50-row rejection path.
+**5.3** Minimal frontend test setup (Vitest) covering the approval flow and the admin panel's save/publish flow, since those are the two places a silent bug does the most damage.
+
+### QA Gate 5
+- [ ] Gated real-call test passes at least once, output reviewed by hand for quality (not just "didn't crash")
+- [ ] Excel edge-case tests pass
+- [ ] Frontend tests pass for approval + admin publish flows
+- [ ] Full existing test suite (`pytest`) still green
+
+---
+
+## Phase 6 — End-to-End UAT & Launch Readiness
+
+**6.1** Full lifecycle walkthrough with real data: lead in (web form **and** WhatsApp) → scored → researched → proposal drafted → approved → sent → status progresses correctly to a close.
+**6.2** Security pass: confirm no route regression, no secret in code, CORS correct in prod config.
+**6.3** Sign-off against the original spec docs' acceptance criteria: brand-alignment spot-check on 10+ generated outputs, qualification-decision spot-check, response-time measurement, audit-trail completeness review.
+
+### QA Gate 6 (launch gate)
+- [ ] Full lifecycle completed once, live, on both channels, by a human (you) driving it, me observing/fixing
+- [ ] All Phase 1–5 QA gates still pass (regression check, not just "passed once")
+- [ ] Written sign-off from you that the system is usable for real leads
+
+---
+
+## Deferred (not current priority — noted so it isn't lost)
+
+- **LLM cost/reliability fallback chain**: template-based responses (no LLM call) for low-variance emails, selectable per email-type in the Phase 3 admin panel; automatic fallback from the primary cloud model (Groq/Gemini) to a second vendor (OpenRouter or NVIDIA NIM, both hosted open-source models, not self-hosted) on failure/rate-limit. Explicitly NOT running a self-hosted local model (Ollama etc.) — that cuts against the low-maintenance principle the rest of this plan follows. Revisit after Phase 3, or whenever real LLM cost/rate-limit pain shows up.
+
+## How progress will be tracked
+
+- This document is the source of truth for phase definitions and QA gates — updated in place as phases complete, not superseded by a new file.
+- A working task list mirrors these phases in-session (see assistant's task tracker).
+- A scratchpad copy exists for quick-reference during active work: session scratchpad directory, `cravent-plan-tracker.md`.
+- **No phase's tasks begin until the previous phase's QA gate is checked off in this file.**

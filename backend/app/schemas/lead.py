@@ -64,6 +64,18 @@ class LeadPriority(str, Enum):
     LOW = "low"
 
 
+class WhatsAppFunnelStep(str, Enum):
+    """Where a lead is in the WhatsApp qualification funnel (Phase 4.4).
+
+    Cleared (set to None) the moment free text arrives instead of a button
+    tap, or once routing has happened — a lead never re-enters the funnel.
+    """
+
+    AWAITING_VERTICAL = "awaiting_vertical"
+    AWAITING_TIMELINE = "awaiting_timeline"
+    AWAITING_CALL_CONFIRM = "awaiting_call_confirm"
+
+
 class AnnualRevenue(str, Enum):
     """Annual revenue ranges, matching the website form options exactly."""
 
@@ -227,6 +239,17 @@ class Lead(MongoBaseModel):
 
     # Latest qualification result (denormalized for quick reads).
     qualification: Optional["LeadQualificationResult"] = None
+
+    # Twenty CRM sync (Phase 3b) — set after first successful sync, then
+    # reused so repeat syncs update the same records instead of duplicating.
+    twenty_company_id: Optional[str] = None
+    twenty_person_id: Optional[str] = None
+    twenty_opportunity_id: Optional[str] = None
+
+    # WhatsApp qualification funnel (Phase 4.4). None once the funnel is
+    # done/skipped — a lead with no active step is treated as an ordinary
+    # follow-up message (logged only), never re-entering the funnel.
+    whatsapp_funnel_step: Optional["WhatsAppFunnelStep"] = None
 
 
 # --- AI output ------------------------------------------------------------

@@ -1,8 +1,13 @@
 import React from "react";
-import { leadPdfUrl } from "../api.js";
+import { downloadFile, leadPdfUrl } from "../api.js";
 import { Badge, Card, fmtDate, fmtMoney } from "../ui.jsx";
 
-export default function LeadDrawer({ detail, loading, onClose, onAct, onSubmitProposal, onSubmitCommunication, busy }) {
+const ALL_STATUSES = [
+  "new", "contacted", "in_discussion", "proposal_sent", "negotiation",
+  "closed_won", "closed_lost", "on_hold", "nurture", "disqualified",
+];
+
+export default function LeadDrawer({ detail, loading, onClose, onAct, onSubmitProposal, onSubmitCommunication, onUpdateStatus, busy }) {
   if (!detail && !loading) return null;
   const lead = detail?.lead;
   const q = lead?.qualification;
@@ -22,7 +27,7 @@ export default function LeadDrawer({ detail, loading, onClose, onAct, onSubmitPr
           <div className="flex items-center gap-3">
             {lead && (
               <button
-                onClick={() => window.open(leadPdfUrl(lead.id), "_blank")}
+                onClick={() => downloadFile(leadPdfUrl(lead.id), `${lead.business_info.company_name}.pdf`)}
                 className="text-xs bg-white/15 hover:bg-white/25 px-2 py-1 rounded"
                 title="Download this lead's full report as PDF"
               >
@@ -54,8 +59,20 @@ export default function LeadDrawer({ detail, loading, onClose, onAct, onSubmitPr
               <p className="text-sm">{lead.contact_info.full_name} · {lead.contact_info.email || ""} · {lead.contact_info.phone || ""}</p>
               <p className="text-xs text-slate-500 mt-1">{lead.business_info.description}</p>
               <p className="text-xs text-slate-500 mt-1">Revenue: {lead.business_info.annual_revenue || "—"} · Challenge: {lead.interest?.growth_challenge || "—"}</p>
-              <div className="mt-2 flex gap-2">
+              <div className="mt-2 flex gap-2 items-center flex-wrap">
                 <Badge value={lead.status} /><Badge value={lead.priority} /><Badge value={lead.assigned_vertical} />
+                <select
+                  disabled={busy}
+                  value=""
+                  onChange={(e) => { if (e.target.value) onUpdateStatus(e.target.value); e.target.value = ""; }}
+                  className="text-xs border rounded px-1 py-0.5 text-slate-600 disabled:opacity-50"
+                  title="Move this lead to a different status"
+                >
+                  <option value="">Move to…</option>
+                  {ALL_STATUSES.filter((s) => s !== lead.status).map((s) => (
+                    <option key={s} value={s}>{s}</option>
+                  ))}
+                </select>
               </div>
             </Card>
 

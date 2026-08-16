@@ -57,6 +57,10 @@ _INDEX_PLAN: dict[str, list[IndexModel]] = {
         IndexModel([("event_type", ASCENDING)], name="idx_event"),
         IndexModel([("timestamp", DESCENDING)], name="idx_timestamp_desc"),
     ],
+    col.CONFIG_OVERRIDES: [
+        IndexModel([("type", ASCENDING), ("key", ASCENDING)],
+                   name="idx_type_key", unique=True),
+    ],
 }
 
 
