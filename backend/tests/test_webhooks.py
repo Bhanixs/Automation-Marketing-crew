@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from app.api.webhooks import _extract_inbound, _is_minimal_opener
+from app.api.webhooks import _extract_inbound, _is_minimal_opener, _matches_current_step_option
+from app.schemas.lead import WhatsAppFunnelStep
 
 _TEXT_PAYLOAD = {
     "object": "whatsapp_business_account",
@@ -109,3 +110,19 @@ def test_is_minimal_opener_false_for_short_but_specific_text():
     # the length heuristic; documents the current trade-off (a terse but
     # real question like "need SEO help" gets buttons, not straight to LLM).
     assert _is_minimal_opener("need SEO help") is True
+
+
+def test_matches_current_step_option_case_insensitive():
+    # Regression test: Gupshup quick_reply taps arrive back as plain text
+    # containing the button's title, not a distinct interactive message type
+    # (confirmed live 2026-08-16) — this is what makes a typed "branding"
+    # register as a real tap instead of silently escaping to the LLM.
+    assert _matches_current_step_option(WhatsAppFunnelStep.AWAITING_VERTICAL, "branding") == "Branding"
+    assert _matches_current_step_option(WhatsAppFunnelStep.AWAITING_VERTICAL, "  BRANDING  ") == "Branding"
+    assert _matches_current_step_option(WhatsAppFunnelStep.AWAITING_TIMELINE, "Right away") == "Right away"
+    assert _matches_current_step_option(WhatsAppFunnelStep.AWAITING_CALL_CONFIRM, "yes, call me") == "Yes, call me"
+
+
+def test_matches_current_step_option_returns_none_for_unrelated_text():
+    assert _matches_current_step_option(WhatsAppFunnelStep.AWAITING_VERTICAL, "I run a bakery") is None
+    assert _matches_current_step_option(None, "Branding") is None

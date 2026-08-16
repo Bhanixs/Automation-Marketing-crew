@@ -60,6 +60,30 @@ _GREETING_RE = re.compile(r"^(hi+|hey+|hello+|yo+|hii+|sup|good\s?(morning|after
 _MIN_SUBSTANTIVE_LEN = 20
 
 
+_STEP_OPTIONS = {
+    WhatsAppFunnelStep.AWAITING_VERTICAL: _VERTICAL_OPTIONS,
+    WhatsAppFunnelStep.AWAITING_TIMELINE: _TIMELINE_OPTIONS,
+    WhatsAppFunnelStep.AWAITING_CALL_CONFIRM: _CALL_OPTIONS,
+}
+
+
+def _matches_current_step_option(step: Optional["WhatsAppFunnelStep"], text: str) -> Optional[str]:
+    """If typed text matches one of the current step's option titles
+    (case-insensitive), return the canonical title — WhatsApp quick_reply
+    taps arrive back as plain text containing the button's title, not as a
+    distinct "interactive"/"button" message type (confirmed live 2026-08-16;
+    the two defensive shapes in _extract_inbound never actually fire for this
+    account). Without this, every real button tap would be misread as free
+    text and silently escape to the LLM instead of advancing the funnel.
+    """
+    if step is None:
+        return None
+    for option in _STEP_OPTIONS.get(step, []):
+        if option.strip().lower() == text.strip().lower():
+            return option
+    return None
+
+
 def _is_minimal_opener(text: str) -> bool:
     """Heuristic: is this just a bare greeting, or real content worth an LLM
     read? Deliberately cheap (no LLM call) — false positives just mean we
@@ -179,8 +203,14 @@ async def whatsapp_webhook(
                 event_type=ActivityEventType.WHATSAPP_RECEIVED, lead_id=existing.id,
                 input_summary=f"Stale button tap from {phone}", output_summary=event["button_title"],
             )
+        elif existing.whatsapp_funnel_step and (
+            matched := _matches_current_step_option(existing.whatsapp_funnel_step, event.get("text", ""))
+        ):
+            # Typed text that happens to match a current option — treat as a
+            # tap, not free text (see _matches_current_step_option).
+            await _handle_funnel_reply(existing, matched, service, lead_repo)
         else:
-            # Free text — always escapes any active funnel to the LLM path.
+            # Genuine free text — escapes any active funnel to the LLM path.
             await _handle_free_text(existing, event.get("text", ""), service, lead_repo)
     except Exception as exc:  # noqa: BLE001 - webhook must never 500, log and move on
         logger.error("WhatsApp webhook processing failed for %s: %s", phone, exc)
@@ -326,7 +356,9 @@ async def _route_after_funnel(lead_id: str, phone: str, lead_repo: LeadRepositor
 
 async def _handle_free_text(lead: Lead, text: str, service: LeadService, lead_repo: LeadRepository) -> None:
     """Free text at any point — clears any active funnel and hands the
-    message to the existing LLM qualification path.
+    message to the existing LLM qualification path. Always sends *something*
+    back — a silent qualification (the original bug here) leaves the user
+    thinking the bot never got their message at all.
     """
     if lead.whatsapp_funnel_step is not None:
         await lead_repo.update(lead.id, {"whatsapp_funnel_step": None})
@@ -336,4 +368,11 @@ async def _handle_free_text(lead: Lead, text: str, service: LeadService, lead_re
     await lead_repo.update(lead.id, {"business_info.description": combined[:500]})
 
     refreshed = await lead_repo.get(lead.id)
-    await service.requalify(refreshed)
+    qualified = await service.requalify(refreshed)
+
+    phone = lead.contact_info.whatsapp_number or lead.contact_info.phone
+    priority = qualified.qualification.priority if qualified.qualification else None
+    if priority in (LeadPriority.HIGH, LeadPriority.MEDIUM):
+        _safe_send_text(phone, "Thanks! Our team will follow up here shortly with more details.")
+    else:
+        _safe_send_text(phone, "Thanks for your interest! Feel free to reach out again if your needs change.")
