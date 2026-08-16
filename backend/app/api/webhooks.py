@@ -182,7 +182,14 @@ async def whatsapp_webhook(
     except Exception:  # noqa: BLE001 - malformed body, ack and drop
         return {"status": "ignored"}
 
+    # TEMP diagnostic (Phase 4.4 debugging): the raw payload shape Gupshup
+    # actually sends for a quick_reply tap has been wrong on every guess so
+    # far — logging it directly instead of guessing again. Remove once
+    # confirmed and _extract_inbound is updated to match reality.
+    logger.info("WhatsApp webhook RAW payload: %s", str(payload)[:2000])
+
     event = _extract_inbound(payload)
+    logger.info("WhatsApp webhook PARSED event: %s", event)
     if event is None or not event.get("from"):
         return {"status": "ignored"}
 
