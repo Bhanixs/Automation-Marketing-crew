@@ -4,6 +4,7 @@ import { Badge } from "../ui.jsx";
 const TABS = [
   { key: "proposal", label: "Proposals" },
   { key: "communication_draft", label: "Emails" },
+  { key: "whatsapp_draft", label: "WhatsApp" },
 ];
 
 export default function Approvals({ approvals, onApprove, onReject }) {
@@ -12,6 +13,7 @@ export default function Approvals({ approvals, onApprove, onReject }) {
   const counts = {
     proposal: approvals.filter((a) => a.reference_type === "proposal").length,
     communication_draft: approvals.filter((a) => a.reference_type === "communication_draft").length,
+    whatsapp_draft: approvals.filter((a) => a.reference_type === "whatsapp_draft").length,
   };
   const visible = approvals.filter((a) => a.reference_type === tab);
 
@@ -40,7 +42,7 @@ export default function Approvals({ approvals, onApprove, onReject }) {
       <div className="space-y-3 max-h-80 overflow-y-auto">
         {visible.length === 0 && (
           <p className="text-sm text-slate-400">
-            No pending {tab === "proposal" ? "proposals" : "emails"} 🎉
+            No pending {tab === "proposal" ? "proposals" : tab === "communication_draft" ? "emails" : "WhatsApp messages"} 🎉
           </p>
         )}
         {visible.map((a) => (
