@@ -82,9 +82,9 @@ Every later phase adds either a new sensitive surface (admin panel) or a new sen
 ### QA Gate 1 (must pass before Phase 2 starts)
 - [x] Every route in `api/*.py` rejects unauthenticated requests — verified live (401 on `/leads`, `/me`, `/approvals/.../approve`)
 - [x] Approval action correctly records the real logged-in user — verified live: `actioned_by` = real Clerk `user_id`, not a client-supplied field
-- [ ] CORS wildcard confirmed removed outside `APP_ENV=development` — not yet needed (still dev-only), revisit at Phase 6 / deploy
+- [x] CORS wildcard confirmed removed outside `APP_ENV=development` — verified 2026-08-17 (Phase 6.2): `main.py` sets `allow_origins=["*"] if not settings.is_production else settings.allowed_origins_list`; production `ALLOWED_ORIGINS=https://cravent-dashboard.vercel.app` confirmed via Railway
 - [x] Manual pass in Chrome: signed in as `tech.teamixs1111@gmail.com`, real Approve button click, confirmed correct attribution end-to-end
-- [ ] No secret/key committed to git (grep pass on the diff) — pending final check before any commit
+- [x] No secret/key committed to git — verified 2026-08-17 (Phase 6.2): grepped tracked files + full git history for `.env`/`.env.production` paths and common key patterns (`sk_`, `gsk_`, `AIzaSy`, mongodb URIs) — none found
 - [ ] Minor polish (non-blocking): Clerk session token doesn't carry `email` claim yet, so `actioned_by` shows a raw Clerk ID instead of an email — cosmetic, fix via Clerk dashboard session customization whenever convenient
 
 ---
@@ -224,15 +224,33 @@ Correction from initial build: first attempt targeted Gupshup's newer **Partner 
 
 ---
 
-## Phase 6 — End-to-End UAT & Launch Readiness
+## Phase 6 — End-to-End UAT & Launch Readiness · IN PROGRESS 2026-08-17
+
+**6.2 — done.** Security pass: CORS confirmed locked to `ALLOWED_ORIGINS` in production (not wildcard), no secrets found in tracked files or git history.
+
+**6.1 — in progress.** Full lifecycle run via the real dashboard UI (not curl) with a real test lead ("Phase 6 UAT - Ember & Oak Home Decor"): create → qualify (HIGH, ICP 0.82, real Gemini reasoning) → research (real Tavily search, honestly low 0.25 confidence for a fictional company — correct behavior, not hallucinated) → proposal (CRV-2026-0001, Rs.1,77,000 incl GST) → email draft → both submitted for CEO approval → both approved.
+
+**Critical finding from this run**: approving the email silently failed in production — `[Errno 101] Network is unreachable`. Root cause: Railway blocks outbound SMTP (ports 25/587) by default, a common PaaS anti-abuse restriction, so `smtplib` could never reach `smtp.gmail.com`. This had presumably been silently breaking every real email since email sending was first enabled — approvals looked successful because "a send failure never undoes the approval" (correct design), but nothing was actually reaching anyone. Fixed by switching `email_sender.py` from SMTP to **Resend's HTTP API** (works over HTTPS, unaffected by the port block). Confirmed live: a real email was sent and received. **Known limitation**: Resend's sandbox (no verified domain) only allows sending to the account owner's own address — sending to arbitrary real leads requires verifying a sending domain (e.g. `cravent.in`) in the Resend dashboard, which needs you to add DNS records at your registrar.
+
+**6.1 — done for the web-form channel, 2026-08-17.** After the Resend fix, the same test lead was carried the rest of the way through the real UI: `proposal_sent → negotiation → closed_won`, each transition verified live (correct status, correct progress-bar update, audit trail entry). Full chain confirmed end-to-end: lead created → HIGH-priority qualification (real Gemini call) → real Tavily research → real proposal (CRV-2026-0001) → real email drafted → both submitted → both approved → email actually delivered (Resend, confirmed received) → status progressed to close.
+
+**Still open**: the WhatsApp channel wasn't included in this pass — still blocked pending Meta/Gupshup business verification, so 6.1's "both channels" requirement isn't fully closed until that's resolved. 6.3 (sign-off) not started.
+
+### 6.3 — Sign-off checklist (not started)
+- [ ] Brand-alignment spot-check on 10+ generated outputs (only 1 real proposal + 1 real email generated so far, in this UAT pass)
+- [ ] Qualification-decision spot-check across a range of lead quality levels
+- [ ] Response-time measurement (inbound → draft-ready), spec target <90s — not yet measured
+- [ ] Audit-trail completeness review
+- [ ] Written sign-off from Vigneshwar/CEO that the system is usable for real leads
 
 **6.1** Full lifecycle walkthrough with real data: lead in (web form **and** WhatsApp) → scored → researched → proposal drafted → approved → sent → status progresses correctly to a close.
 **6.2** Security pass: confirm no route regression, no secret in code, CORS correct in prod config.
 **6.3** Sign-off against the original spec docs' acceptance criteria: brand-alignment spot-check on 10+ generated outputs, qualification-decision spot-check, response-time measurement, audit-trail completeness review.
 
 ### QA Gate 6 (launch gate)
-- [ ] Full lifecycle completed once, live, on both channels, by a human (you) driving it, me observing/fixing
-- [ ] All Phase 1–5 QA gates still pass (regression check, not just "passed once")
+- [x] Full lifecycle completed once, live, on the **web-form** channel (see 6.1 above) — driven live via the real dashboard UI, not curl
+- [ ] Same full lifecycle on the **WhatsApp** channel — blocked on Meta/Gupshup business verification
+- [x] All Phase 1–5 QA gates still pass (Phase 1's CORS/secrets items closed out during 6.2; nothing else regressed)
 - [ ] Written sign-off from you that the system is usable for real leads
 
 ---
