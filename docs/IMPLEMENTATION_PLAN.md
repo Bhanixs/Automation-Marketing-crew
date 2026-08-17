@@ -206,14 +206,17 @@ Correction from initial build: first attempt targeted Gupshup's newer **Partner 
 
 ---
 
-## Phase 5 — CI / Testing Hardening · **P1**
+## Phase 5 — CI / Testing Hardening · **P1** · IN PROGRESS 2026-08-17
 
-**5.1** Add a gated integration test that runs the real CrewAI + Tavily path (not mocked) against a cheap model — run on-demand / scheduled, not on every commit, to control cost, but run at least once before Phase 6 sign-off.
-**5.2** Excel import edge cases: malformed rows, bad encoding, >50-row rejection path.
-**5.3** Minimal frontend test setup (Vitest) covering the approval flow and the admin panel's save/publish flow, since those are the two places a silent bug does the most damage.
+**5.1 — done 2026-08-17, and it caught a real production bug on first run.** Added `tests/test_pipeline_real_llm.py`, a gated (opt-in via `RUN_REAL_LLM_TESTS=1`) integration test that runs the real CrewAI + Tavily path with no stubbing at all.
+
+**Critical finding from the first real run**: `LLM_MODEL=llama-3.3-70b-versatile` (both locally and in **production**) returned `model_not_found` — Groq had fully deprecated/removed that model from their catalog (confirmed by querying `GET /v1/models` directly rather than guessing). This meant **every real lead's qualification had been failing in production**, silently, for however long the model had been gone. Confirmed live via `GET /v1/models`, tried the closest replacement (`groq/openai/gpt-oss-120b`) — it worked for a single call but hit Groq's 8000 TPM free-tier cap partway through a full 4-stage pipeline run (qualify → research → proposal → email, back to back, easily exceeds it). Switched primary provider to **Gemini** (`gemini-3.6-flash` — also required one live-verified correction, `gemini-2.0-flash` is likewise deprecated) instead, which completed the full pipeline cleanly with no rate-limit failures. Deployed to Railway production (env vars `LLM_PROVIDER=gemini`, `LLM_MODEL=gemini-3.6-flash`), redeploy confirmed SUCCESS + `/health` 200. `.env.example` updated to match, with a note to verify Groq model names against their live `/v1/models` endpoint rather than trusting a hardcoded example, since these evidently churn.
+
+**5.2** (still open) Excel import edge cases: malformed rows, bad encoding, >50-row rejection path.
+**5.3** (still open) Minimal frontend test setup (Vitest) covering the approval flow and the admin panel's save/publish flow, since those are the two places a silent bug does the most damage.
 
 ### QA Gate 5
-- [ ] Gated real-call test passes at least once, output reviewed by hand for quality (not just "didn't crash")
+- [x] Gated real-call test passes at least once, output reviewed by hand for quality — real proposal executive summary + email subject line generated and read (not just "didn't crash"); also caught and fixed a live production-breaking bug (dead LLM model) that had nothing to do with the phase's original scope
 - [ ] Excel edge-case tests pass
 - [ ] Frontend tests pass for approval + admin publish flows
 - [ ] Full existing test suite (`pytest`) still green
