@@ -80,14 +80,21 @@ class Settings(BaseSettings):
     # --- Web search -------------------------------------------------------
     TAVILY_API_KEY: Optional[str] = None
 
-    # --- Email sending (SMTP, e.g. Gmail) --------------------------------
+    # --- Email sending (Resend HTTP API) ----------------------------------
+    # Switched from SMTP: Railway (and most PaaS hosts) block outbound SMTP
+    # ports 25/587 by default, so smtplib sends failed with
+    # "[Errno 101] Network is unreachable" in production. Resend sends over
+    # HTTPS instead, which isn't affected by that block.
     EMAIL_SENDING_ENABLED: bool = False          # master on/off switch
+    RESEND_API_KEY: Optional[str] = None
+    RESEND_FROM_EMAIL: str = "onboarding@resend.dev"  # sandbox sender until a real domain is verified in Resend
+    EMAIL_FROM_NAME: str = "Cravent"
+    # Legacy SMTP settings, unused now but kept so old .env files don't error.
     SMTP_HOST: str = "smtp.gmail.com"
     SMTP_PORT: int = 587
-    SMTP_USERNAME: Optional[str] = None          # e.g. craventofficial@gmail.com
-    SMTP_PASSWORD: Optional[str] = None          # Gmail 16-char App Password
-    EMAIL_FROM: Optional[str] = None             # defaults to SMTP_USERNAME
-    EMAIL_FROM_NAME: str = "Cravent"
+    SMTP_USERNAME: Optional[str] = None
+    SMTP_PASSWORD: Optional[str] = None
+    EMAIL_FROM: Optional[str] = None
 
     # --- Cravent business details (used in proposals & emails) -----------
     COMPANY_NAME: str = "Cravent"
@@ -132,7 +139,7 @@ class Settings(BaseSettings):
     @field_validator("MONGODB_URI", "GEMINI_API_KEY", "OPENAI_API_KEY",
                      "ANTHROPIC_API_KEY", "GROQ_API_KEY", "XAI_API_KEY",
                      "TAVILY_API_KEY", "CEO_WHATSAPP", "COMPANY_GST_NUMBER",
-                     "SMTP_USERNAME", "SMTP_PASSWORD", "EMAIL_FROM",
+                     "SMTP_USERNAME", "SMTP_PASSWORD", "EMAIL_FROM", "RESEND_API_KEY",
                      "CLERK_ISSUER", "CLERK_JWKS_URL",
                      "TWENTY_API_URL", "TWENTY_API_KEY",
                      "GUPSHUP_API_KEY", "GUPSHUP_APP_ID", "GUPSHUP_SOURCE_NUMBER",
@@ -213,21 +220,15 @@ class Settings(BaseSettings):
 
     @property
     def email_from(self) -> Optional[str]:
-        """The 'From' address — EMAIL_FROM, or the SMTP username if unset."""
-        return self.EMAIL_FROM or self.SMTP_USERNAME
+        """The 'From' address used in outbound emails."""
+        return self.RESEND_FROM_EMAIL
 
-    def require_smtp(self) -> None:
-        """Ensure SMTP is configured before attempting to send mail."""
-        missing = [
-            name for name, value in (
-                ("SMTP_USERNAME", self.SMTP_USERNAME),
-                ("SMTP_PASSWORD", self.SMTP_PASSWORD),
-            ) if not value
-        ]
-        if missing:
+    def require_resend(self) -> None:
+        """Ensure Resend is configured before attempting to send mail."""
+        if not self.RESEND_API_KEY:
             raise RuntimeError(
-                f"Email sending requires {', '.join(missing)} in .env "
-                f"(use a Gmail App Password for SMTP_PASSWORD)."
+                "Email sending requires RESEND_API_KEY in .env — get a free "
+                "key at https://resend.com/api-keys."
             )
 
     def require_gupshup(self) -> None:
