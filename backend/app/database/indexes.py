@@ -45,6 +45,10 @@ _INDEX_PLAN: dict[str, list[IndexModel]] = {
         IndexModel([("lead_id", ASCENDING)], name="idx_lead"),
         IndexModel([("status", ASCENDING)], name="idx_status"),
     ],
+    col.WHATSAPP_DRAFTS: [
+        IndexModel([("lead_id", ASCENDING)], name="idx_lead"),
+        IndexModel([("status", ASCENDING)], name="idx_status"),
+    ],
     col.APPROVAL_REQUESTS: [
         IndexModel([("status", ASCENDING)], name="idx_status"),
         IndexModel([("sla_deadline", ASCENDING)], name="idx_sla"),

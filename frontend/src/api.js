@@ -117,6 +117,8 @@ export const submitProposal = (pid) =>
   api(`/approvals/proposals/${pid}`, { method: "POST" });
 export const submitCommunication = (cid) =>
   api(`/approvals/communications/${cid}`, { method: "POST" });
+export const submitWhatsAppMessage = (wid) =>
+  api(`/approvals/whatsapp/${wid}`, { method: "POST" });
 
 // --- Auth / role ------------------------------------------------------------
 export const getMe = () => api("/me");

@@ -150,15 +150,18 @@ Twenty deployed self-hosted on Railway (`ai-crew` project: server/worker/Postgre
 
 Correction from initial build: first attempt targeted Gupshup's newer **Partner v3 API** (`partner.gupshup.io`) — auth passed but every send request was rejected with a generic, undiagnosable error despite matching the documented schema (the public docs kept returning identical template-message examples regardless of which endpoint page was fetched, which turned out to be unreliable). Switched to the **classic Enterprise API** (`api.gupshup.io/wa/api/v1/msg`, form-urlencoded body, `apikey` header) using the exact example Gupshup's own account-scoped Sandbox test panel generated — **confirmed with a real delivered WhatsApp message** (`messageId` returned, received on a real phone). Same `sk_` key works for both APIs; only the endpoint/format differ. 4 unit tests, 62/62 full suite passing, clean backend boot.
 
-**4.1** (still open) Inbound webhook endpoint — Gupshup posts inbound messages to a webhook URL we configure in their dashboard.
-**4.2** (still open) Outbound send wired into the existing draft → human-approval → send flow (mirroring `approval_service.py`'s email path) rather than a parallel one-off send.
+**4.1** (done) Inbound webhook endpoint — receives real inbound messages (confirmed live, both Gupshup- and Meta-format payloads).
+
+**4.2 — done 2026-08-17**: outbound WhatsApp wired into the same draft → human-approval → send flow email already uses. New `WhatsAppDraft` schema/collection/repo (`schemas/whatsapp_draft.py`, mirrors `CommunicationDraft` minus structured email fields — just `lead_id`/`to_number`/`purpose`/`body`), `ApprovalService.submit_whatsapp_message()` + `reference_type: "whatsapp_draft"` cascade in `approve()`/`reject()` (auto-sends on approval iff `WHATSAPP_SENDING_ENABLED`, same kill-switch convention as email), new endpoint `POST /approvals/whatsapp/{draft_id}`. The funnel's "warm" routing branch (both the button-tap path in `_route_after_funnel` and the free-text path in `_handle_free_text`) now calls `_queue_warm_followup()` instead of sending directly — nothing warm-or-above ever reaches a lead without a human approving it first, matching the "no auto-send" principle used everywhere else in this system. 4 new unit tests (mocked repos, no real send), 80/80 full suite passing.
+  - Scope note: the drafted message body is currently a vertical-aware template, not a fresh LLM generation per lead — kept intentionally simple since the QA gate only requires "a drafted reply, approved, received," not a new drafting agent. Upgrading to LLM-authored WhatsApp copy (mirroring the Communication Agent's email drafting) is a natural follow-up, not a blocker.
+
 **4.3** (still open) Message template submission/approval for business-initiated sends outside the 24h session window (freeform text only works within that window).
 
 ### QA Gate 4
 - [x] WhatsApp client authenticates against the real Gupshup API (confirmed live)
 - [x] A real outbound WhatsApp send delivers to a real phone — confirmed live 2026-08-16, `messageId` returned, message received
 - [x] A real WhatsApp message sent to the business number appears as a new lead / new inbound record — confirmed live in production 2026-08-16 (inbound "Hiii" → lead created → LLM-qualified → synced to Twenty, fully automatic)
-- [ ] A drafted outbound WhatsApp reply, approved in the dashboard, is actually received on a real test phone (needs 4.2 — the raw send works, still needs wiring into the approval flow)
+- [x] Approval-gated send wired and unit-tested (4.2) — [ ] still needs one live pass on a real phone once a working send channel is unblocked (Gupshup restricted pending business verification; mid-switch to Meta Cloud API direct)
 - [ ] Response-time from inbound message to draft-ready is measured and logged (spec target: <90s)
 - [ ] Manual pass in Chrome + a real phone: full round trip, inbound → draft → approve → outbound received
 

@@ -343,9 +343,10 @@ async def _route_after_funnel(lead_id: str, phone: str, lead_repo: LeadRepositor
     elif priority in (LeadPriority.HIGH, LeadPriority.MEDIUM):
         updates["whatsapp_funnel_step"] = None
         synced = await lead_repo.update(lead_id, updates)
-        # Warm: hand off to a substantive AI-drafted reply — depends on 4.2
-        # (outbound approval-gated send) which isn't wired up yet.
-        _safe_send_text(phone, "Thanks! Our team will follow up here shortly with more details.")
+        # Warm: a substantive follow-up goes through the same
+        # draft -> CEO-approval -> send flow email uses (Phase 4.2), instead
+        # of sending directly — nothing client-facing skips human review.
+        await _queue_warm_followup(synced, phone)
     else:
         updates["whatsapp_funnel_step"] = None
         updates["status"] = "disqualified"
@@ -380,6 +381,31 @@ async def _handle_free_text(lead: Lead, text: str, service: LeadService, lead_re
     phone = lead.contact_info.whatsapp_number or lead.contact_info.phone
     priority = qualified.qualification.priority if qualified.qualification else None
     if priority in (LeadPriority.HIGH, LeadPriority.MEDIUM):
-        _safe_send_text(phone, "Thanks! Our team will follow up here shortly with more details.")
+        await _queue_warm_followup(qualified, phone)
     else:
         _safe_send_text(phone, "Thanks for your interest! Feel free to reach out again if your needs change.")
+
+
+async def _queue_warm_followup(lead: Lead, phone: str) -> None:
+    """Draft a substantive follow-up and put it into the same CEO-approval
+    queue email drafts use (Phase 4.2) — a warm WhatsApp lead never gets a
+    client-facing message sent without human review, matching the email path.
+    """
+    from app.database.repositories import WhatsAppDraftRepository
+    from app.schemas.whatsapp_draft import WhatsAppDraft
+    from app.services.approval_service import ApprovalService
+
+    vertical = lead.assigned_vertical or "your goals"
+    body = (
+        f"Hi{' ' + lead.contact_info.full_name if lead.contact_info.full_name else ''}! "
+        f"Thanks for sharing more about what you're looking to grow with {vertical}. "
+        "Our team has reviewed your details and would love to put together next steps "
+        "tailored to you — we'll be in touch shortly with more."
+    )
+    draft_repo = WhatsAppDraftRepository()
+    draft = await draft_repo.create(
+        WhatsAppDraft(
+            lead_id=lead.id, to_number=phone, purpose="warm_funnel_followup", body=body,
+        )
+    )
+    await ApprovalService().submit_whatsapp_message(draft.id)

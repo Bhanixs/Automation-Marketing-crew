@@ -49,6 +49,13 @@ async def submit_communication(draft_id: str) -> dict:
     return request.model_dump(mode="json")
 
 
+@router.post("/whatsapp/{draft_id}", status_code=status.HTTP_201_CREATED,
+             summary="Submit a WhatsApp reply draft for CEO approval")
+async def submit_whatsapp_message(draft_id: str) -> dict:
+    request = await ApprovalService().submit_whatsapp_message(draft_id)
+    return request.model_dump(mode="json")
+
+
 # --- queue ---------------------------------------------------------------
 @router.get("", summary="List pending approvals (most urgent SLA first)")
 async def list_pending(limit: int = 100) -> dict:

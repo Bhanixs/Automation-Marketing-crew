@@ -8,6 +8,7 @@ from app.database.repositories.lead_repository import LeadRepository
 from app.database.repositories.lead_submission_repository import LeadSubmissionRepository
 from app.database.repositories.proposal_repository import ProposalRepository
 from app.database.repositories.research_repository import ResearchRepository
+from app.database.repositories.whatsapp_draft_repository import WhatsAppDraftRepository
 
 __all__ = [
     "LeadSubmissionRepository",
@@ -15,6 +16,7 @@ __all__ = [
     "ResearchRepository",
     "ProposalRepository",
     "CommunicationRepository",
+    "WhatsAppDraftRepository",
     "ApprovalRepository",
     "ActivityLogRepository",
     "ConfigOverrideRepository",

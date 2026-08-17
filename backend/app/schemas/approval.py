@@ -29,7 +29,7 @@ class ApprovalStatus(str, Enum):
 class ApprovalRequest(MongoBaseModel):
     """An item in the CEO approval queue."""
 
-    reference_type: Literal["proposal", "communication_draft"]
+    reference_type: Literal["proposal", "communication_draft", "whatsapp_draft"]
     reference_id: str
     lead_id: str
     lead_name: str
@@ -56,6 +56,8 @@ class ActivityEventType(str, Enum):
     PROPOSAL_DRAFTED = "proposal_drafted"
     COMMUNICATION_DRAFTED = "communication_drafted"
     EMAIL_SENT = "email_sent"
+    WHATSAPP_DRAFTED = "whatsapp_drafted"
+    WHATSAPP_SENT = "whatsapp_sent"
     APPROVAL_REQUESTED = "approval_requested"
     APPROVED = "approved"
     REJECTED = "rejected"

@@ -27,12 +27,14 @@ from app.database.repositories import (
     CommunicationRepository,
     LeadRepository,
     ProposalRepository,
+    WhatsAppDraftRepository,
 )
 from app.schemas.approval import ActivityEventType, ApprovalRequest, ApprovalStatus
 from app.schemas.common import utcnow
 from app.schemas.communication import CommunicationStatus, EmailType
 from app.schemas.lead import LeadStatus
 from app.schemas.proposal import ProposalStatus
+from app.schemas.whatsapp_draft import WhatsAppMessageStatus
 
 logger = get_logger(__name__)
 
@@ -51,12 +53,14 @@ class ApprovalService:
         approval_repo: Optional[ApprovalRepository] = None,
         proposal_repo: Optional[ProposalRepository] = None,
         comm_repo: Optional[CommunicationRepository] = None,
+        whatsapp_repo: Optional[WhatsAppDraftRepository] = None,
         lead_repo: Optional[LeadRepository] = None,
         activity_repo: Optional[ActivityLogRepository] = None,
     ) -> None:
         self.approval_repo = approval_repo or ApprovalRepository()
         self.proposal_repo = proposal_repo or ProposalRepository()
         self.comm_repo = comm_repo or CommunicationRepository()
+        self.whatsapp_repo = whatsapp_repo or WhatsAppDraftRepository()
         self.lead_repo = lead_repo or LeadRepository()
         self.activity_repo = activity_repo or ActivityLogRepository()
 
@@ -113,6 +117,29 @@ class ApprovalService:
         await self.comm_repo.update_status(draft_id, CommunicationStatus.PENDING_APPROVAL)
         return request
 
+    async def submit_whatsapp_message(self, draft_id: str) -> ApprovalRequest:
+        draft = await self.whatsapp_repo.get(draft_id)
+        if draft is None:
+            raise NotFoundError(f"WhatsApp draft '{draft_id}' not found.")
+
+        existing = await self.approval_repo.get_for_reference("whatsapp_draft", draft_id)
+        if existing and existing.status == ApprovalStatus.PENDING.value:
+            return existing
+
+        lead = await self.lead_repo.get(draft.lead_id)
+        request = await self._create_request(
+            reference_type="whatsapp_draft",
+            reference_id=draft_id,
+            lead_id=draft.lead_id,
+            lead_name=lead.contact_info.full_name if lead else "Unknown",
+            company_name=lead.business_info.company_name if lead else "Unknown",
+            vertical=str(lead.assigned_vertical) if lead and lead.assigned_vertical else "unknown",
+            summary=f"WhatsApp ({draft.purpose}): {draft.body[:80]}",
+            sla_hours=1,  # WhatsApp replies are time-sensitive, same-session expectations
+        )
+        await self.whatsapp_repo.update_status(draft_id, WhatsAppMessageStatus.PENDING_APPROVAL)
+        return request
+
     # --- queue -----------------------------------------------------------
     async def list_pending(self, *, limit: int = 100) -> list[ApprovalRequest]:
         return await self.approval_repo.list_pending(limit=limit)
@@ -154,6 +181,11 @@ class ApprovalService:
                 approved_by=actioned_by, approved_at=now,
             )
             await self.lead_repo.update_status(approval.lead_id, LeadStatus.PROPOSAL_SENT)
+        elif approval.reference_type == "whatsapp_draft":
+            await self.whatsapp_repo.update_status(
+                approval.reference_id, WhatsAppMessageStatus.APPROVED,
+                approved_by=actioned_by, approved_at=now,
+            )
         else:
             await self.comm_repo.update_status(
                 approval.reference_id, CommunicationStatus.APPROVED,
@@ -180,6 +212,26 @@ class ApprovalService:
             except Exception as exc:  # noqa: BLE001
                 logger.warning("Auto-send failed for %s: %s", approval.reference_id, exc)
 
+        # Same pattern as email: approving a WhatsApp draft = permission to
+        # send. Auto-send if enabled; a send failure never undoes the
+        # approval (draft stays 'approved' for retry).
+        if approval.reference_type == "whatsapp_draft" and settings.WHATSAPP_SENDING_ENABLED:
+            from app.utils.whatsapp_client import send_whatsapp_text
+            try:
+                draft = await self.whatsapp_repo.get(approval.reference_id)
+                if draft is not None:
+                    send_whatsapp_text(to_number=draft.to_number.lstrip("+"), body=draft.body)
+                    await self.whatsapp_repo.update_status(
+                        approval.reference_id, WhatsAppMessageStatus.SENT,
+                    )
+                    await self.activity_repo.log(
+                        event_type=ActivityEventType.WHATSAPP_SENT, lead_id=approval.lead_id,
+                        input_summary=f"whatsapp_draft {approval.reference_id}",
+                        output_summary=f"Sent to {draft.to_number}",
+                    )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Auto-send failed for whatsapp_draft %s: %s", approval.reference_id, exc)
+
         return updated
 
     async def reject(
@@ -200,6 +252,10 @@ class ApprovalService:
         if approval.reference_type == "proposal":
             await self.proposal_repo.update_status(
                 approval.reference_id, ProposalStatus.REJECTED, rejection_reason=reason
+            )
+        elif approval.reference_type == "whatsapp_draft":
+            await self.whatsapp_repo.update_status(
+                approval.reference_id, WhatsAppMessageStatus.REJECTED, rejection_reason=reason
             )
         else:
             await self.comm_repo.update_status(
