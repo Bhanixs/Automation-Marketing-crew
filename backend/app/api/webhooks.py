@@ -1,9 +1,16 @@
 """
 Inbound webhooks from external services. NOT behind Clerk auth (external
 services can't hold a session) — mounted directly in main.py, outside
-api_router. Protected instead by a shared-secret header where possible.
+api_router.
 
-  POST /webhooks/whatsapp — Gupshup, Meta-format (v3) payload
+  GET  /webhooks/whatsapp — Meta's one-time subscription verification
+                             handshake (hub.challenge echo)
+  POST /webhooks/whatsapp — Meta WhatsApp Cloud API inbound payload,
+                             authenticated via X-Hub-Signature-256 (HMAC-SHA256
+                             over the raw body, keyed with META_APP_SECRET) —
+                             Meta's webhook config has no custom-header option,
+                             so this replaces the old Gupshup shared-secret
+                             header check.
 
 WhatsApp qualification funnel (Phase 4.4): a fresh inbound message from an
 unknown number, if it's just a bare opener ("hi"), gets a 2-step button
@@ -15,10 +22,13 @@ path — buttons are a shortcut into the same scoring, never a cage.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import re
 from typing import Optional
 
 from fastapi import APIRouter, Header, Request, status
+from fastapi.responses import PlainTextResponse
 
 from app.core.config import settings
 from app.core.logging_config import get_logger
@@ -166,15 +176,49 @@ async def _send_call_offer(phone: str) -> None:
     )
 
 
-@router.post("/whatsapp", status_code=status.HTTP_200_OK, summary="Gupshup inbound WhatsApp webhook")
+@router.get("/whatsapp", response_model=None, summary="Meta webhook subscription verification handshake")
+async def whatsapp_webhook_verify(request: Request) -> PlainTextResponse:
+    """Meta calls this once (and whenever you re-verify) with hub.mode=subscribe,
+    hub.verify_token, and hub.challenge — echo the challenge back as plain text
+    if the verify token matches, or the subscription is rejected.
+    """
+    params = request.query_params
+    if (
+        params.get("hub.mode") == "subscribe"
+        and settings.WHATSAPP_WEBHOOK_VERIFY_TOKEN
+        and params.get("hub.verify_token") == settings.WHATSAPP_WEBHOOK_VERIFY_TOKEN
+    ):
+        return PlainTextResponse(params.get("hub.challenge", ""))
+    logger.warning("WhatsApp webhook verification failed: %s", dict(params))
+    return PlainTextResponse("Forbidden", status_code=status.HTTP_403_FORBIDDEN)
+
+
+def _verify_meta_signature(raw_body: bytes, signature_header: Optional[str]) -> bool:
+    """Verify X-Hub-Signature-256: HMAC-SHA256 of the raw body, keyed with the
+    Meta App Secret, hex-encoded and prefixed "sha256=". If META_APP_SECRET
+    isn't configured, verification is skipped (dev/local convenience) — set
+    it in production or inbound webhooks are unauthenticated.
+    """
+    if not settings.META_APP_SECRET:
+        return True
+    if not signature_header or not signature_header.startswith("sha256="):
+        return False
+    expected = hmac.new(
+        settings.META_APP_SECRET.encode(), raw_body, hashlib.sha256
+    ).hexdigest()
+    return hmac.compare_digest(expected, signature_header[len("sha256="):])
+
+
+@router.post("/whatsapp", status_code=status.HTTP_200_OK, summary="Meta WhatsApp Cloud API inbound webhook")
 async def whatsapp_webhook(
     request: Request,
-    x_webhook_secret: Optional[str] = Header(default=None),
+    x_hub_signature_256: Optional[str] = Header(default=None),
 ) -> dict:
     # Webhooks must always return 200 quickly, even on a rejected/malformed
-    # payload — returning an error status makes some providers retry-storm.
-    if settings.WHATSAPP_WEBHOOK_SECRET and x_webhook_secret != settings.WHATSAPP_WEBHOOK_SECRET:
-        logger.warning("WhatsApp webhook: bad/missing secret header")
+    # payload — returning an error status makes Meta retry-storm.
+    raw_body = await request.body()
+    if not _verify_meta_signature(raw_body, x_hub_signature_256):
+        logger.warning("WhatsApp webhook: bad/missing X-Hub-Signature-256")
         return {"status": "ignored"}
 
     try:
@@ -182,10 +226,6 @@ async def whatsapp_webhook(
     except Exception:  # noqa: BLE001 - malformed body, ack and drop
         return {"status": "ignored"}
 
-    # TEMP diagnostic (Phase 4.4 debugging): the raw payload shape Gupshup
-    # actually sends for a quick_reply tap has been wrong on every guess so
-    # far — logging it directly instead of guessing again. Remove once
-    # confirmed and _extract_inbound is updated to match reality.
     logger.info("WhatsApp webhook RAW payload: %s", str(payload)[:2000])
 
     event = _extract_inbound(payload)
@@ -394,6 +434,7 @@ async def _queue_warm_followup(lead: Lead, phone: str) -> None:
     from app.database.repositories import WhatsAppDraftRepository
     from app.schemas.whatsapp_draft import WhatsAppDraft
     from app.services.approval_service import ApprovalService
+    from app.utils.response_time import record_first_draft_response_time
 
     vertical = lead.assigned_vertical or "your goals"
     body = (
@@ -409,3 +450,4 @@ async def _queue_warm_followup(lead: Lead, phone: str) -> None:
         )
     )
     await ApprovalService().submit_whatsapp_message(draft.id)
+    await record_first_draft_response_time(lead)

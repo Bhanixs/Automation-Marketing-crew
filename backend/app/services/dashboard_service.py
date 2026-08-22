@@ -63,6 +63,7 @@ class DashboardService:
                 "by_status": leads_by_status,
                 "by_priority": await _group_counts(self.lead_repo.collection, "priority"),
                 "by_vertical": await _group_counts(self.lead_repo.collection, "assigned_vertical"),
+                "avg_response_time_seconds": await self._avg_response_time_seconds(),
             },
             "proposals": {
                 "total": proposals_total,
@@ -78,6 +79,22 @@ class DashboardService:
                 "pending": await self.approval_repo.count({"status": "pending"}),
             },
         }
+
+    async def _avg_response_time_seconds(self) -> Optional[float]:
+        """Average inbound-to-first-draft time across leads that have one.
+
+        See app/utils/response_time.py — response_time_hours is only set once,
+        on a lead's first drafted reply (any channel). Spec target is 90s.
+        """
+        cursor = self.lead_repo.collection.aggregate(
+            [
+                {"$match": {"response_time_hours": {"$ne": None}}},
+                {"$group": {"_id": None, "avg_hours": {"$avg": "$response_time_hours"}}},
+            ]
+        )
+        async for doc in cursor:
+            return round(doc["avg_hours"] * 3600, 1)
+        return None
 
     async def get_lead_detail(self, lead_id: str) -> Optional[dict[str, Any]]:
         lead = await self.lead_repo.get(lead_id)

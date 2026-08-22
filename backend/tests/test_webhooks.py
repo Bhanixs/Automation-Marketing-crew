@@ -2,7 +2,16 @@
 
 from __future__ import annotations
 
-from app.api.webhooks import _extract_inbound, _is_minimal_opener, _matches_current_step_option
+import hashlib
+import hmac
+from unittest.mock import patch
+
+from app.api.webhooks import (
+    _extract_inbound,
+    _is_minimal_opener,
+    _matches_current_step_option,
+    _verify_meta_signature,
+)
 from app.schemas.lead import WhatsAppFunnelStep
 
 _TEXT_PAYLOAD = {
@@ -126,3 +135,28 @@ def test_matches_current_step_option_case_insensitive():
 def test_matches_current_step_option_returns_none_for_unrelated_text():
     assert _matches_current_step_option(WhatsAppFunnelStep.AWAITING_VERTICAL, "I run a bakery") is None
     assert _matches_current_step_option(None, "Branding") is None
+
+
+# --- Meta webhook signature verification (X-Hub-Signature-256) -------------
+
+def test_signature_verification_skipped_when_app_secret_unset():
+    with patch("app.api.webhooks.settings.META_APP_SECRET", None):
+        assert _verify_meta_signature(b'{"a":1}', None) is True
+
+
+def test_signature_verification_accepts_correct_signature():
+    body = b'{"a":1}'
+    secret = "test-app-secret"
+    sig = "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+    with patch("app.api.webhooks.settings.META_APP_SECRET", secret):
+        assert _verify_meta_signature(body, sig) is True
+
+
+def test_signature_verification_rejects_wrong_signature():
+    with patch("app.api.webhooks.settings.META_APP_SECRET", "test-app-secret"):
+        assert _verify_meta_signature(b'{"a":1}', "sha256=deadbeef") is False
+
+
+def test_signature_verification_rejects_missing_header():
+    with patch("app.api.webhooks.settings.META_APP_SECRET", "test-app-secret"):
+        assert _verify_meta_signature(b'{"a":1}', None) is False

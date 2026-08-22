@@ -33,6 +33,7 @@ from app.schemas.communication import (
     EmailType,
 )
 from app.schemas.lead import Lead, suggested_vertical_for_challenge
+from app.utils.response_time import record_first_draft_response_time
 
 logger = get_logger(__name__)
 
@@ -100,6 +101,9 @@ class CommunicationService:
                 f"subject='{saved.subject_line}', tone={saved.tone_used}, "
                 f"confidence={saved.confidence_score}"
             ),
+        )
+        await record_first_draft_response_time(
+            lead, lead_repo=self.lead_repo, activity_repo=self.activity_repo
         )
         return saved
 

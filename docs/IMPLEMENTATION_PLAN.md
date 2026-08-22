@@ -144,30 +144,39 @@ Twenty deployed self-hosted on Railway (`ai-crew` project: server/worker/Postgre
 
 ## Phase 4 — WhatsApp Integration · **P0** · IN PROGRESS 2026-08-16
 
-**Path taken**: Meta's direct Cloud API hit a hard account-restriction wall twice (new-account block, then a Business-Portfolio-level "not allowed to claim app" block). Switched to **Gupshup** as BSP — their Embedded Signup flow (Meta's official flow, embedded in Gupshup's UI) succeeded end-to-end: app **"cravent" is Live** on Gupshup's newer Partner API platform, real production number `919880543088`, not a sandbox.
+**Path taken, revised 2026-08-19**: Meta's direct Cloud API originally hit a hard account-restriction wall twice under the first Business Portfolio (new-account block, then a "not allowed to claim app" block) — that account/Facebook login was later found to be permanently disabled by Meta ("account integrity," unappealable past 180 days), which likely explains the earlier blocks. Switched to **Gupshup** as a BSP workaround at the time; that worked (see delivery confirmation below) but added a flaky third-party layer (undiagnosable Partner API errors, unreliable docs).
 
-**4.0 — done, and actually delivers a real message**: `utils/whatsapp_client.py` built and config-wired (`GUPSHUP_API_KEY`/`GUPSHUP_APP_ID`/`GUPSHUP_SOURCE_NUMBER`, `WHATSAPP_SENDING_ENABLED` flag off by default, mirrors `EMAIL_SENDING_ENABLED`).
+**2026-08-19**: a second, healthy, ad-spending Meta Business Portfolio (**VALONK**, opportunity score 100, active ad accounts) became available. Since the account itself — not the direct API — was likely the real problem before, switched **back to Meta's direct Cloud API**, dropping Gupshup entirely. `utils/whatsapp_client.py` and `api/webhooks.py` rewritten:
+- Send: `graph.facebook.com/{version}/{PHONE_NUMBER_ID}/messages`, Bearer token auth (`META_WHATSAPP_ACCESS_TOKEN` — a permanent token from a Business Settings System User), JSON body (was form-urlencoded + `apikey` header under Gupshup).
+- Inbound webhook: added the required `GET /webhooks/whatsapp` subscription-verification handshake (echoes `hub.challenge` if `WHATSAPP_WEBHOOK_VERIFY_TOKEN` matches) — Meta requires this on the same URL, Gupshup didn't. Payload *shape* for `POST` is unchanged (`_extract_inbound` already targeted "Meta-format," since Gupshup's Partner API mimicked it).
+- Inbound auth: switched from the old Gupshup custom-header secret (`WHATSAPP_WEBHOOK_SECRET`, removed) to Meta's real mechanism — HMAC-SHA256 signature verification (`X-Hub-Signature-256`, keyed with `META_APP_SECRET`) via `_verify_meta_signature()`.
+- New env vars: `META_WHATSAPP_ACCESS_TOKEN`, `META_WHATSAPP_PHONE_NUMBER_ID`, `META_WHATSAPP_BUSINESS_ACCOUNT_ID`, `META_APP_SECRET`, `META_GRAPH_API_VERSION`, `WHATSAPP_WEBHOOK_VERIFY_TOKEN` (`.env.example` updated). Gupshup vars removed from config entirely.
+- 8 whatsapp-client tests rewritten for the new endpoint/payload shape + 4 new signature-verification tests. 100/101 full suite passing, clean local boot confirmed.
 
-Correction from initial build: first attempt targeted Gupshup's newer **Partner v3 API** (`partner.gupshup.io`) — auth passed but every send request was rejected with a generic, undiagnosable error despite matching the documented schema (the public docs kept returning identical template-message examples regardless of which endpoint page was fetched, which turned out to be unreliable). Switched to the **classic Enterprise API** (`api.gupshup.io/wa/api/v1/msg`, form-urlencoded body, `apikey` header) using the exact example Gupshup's own account-scoped Sandbox test panel generated — **confirmed with a real delivered WhatsApp message** (`messageId` returned, received on a real phone). Same `sk_` key works for both APIs; only the endpoint/format differ. 4 unit tests, 62/62 full suite passing, clean backend boot.
+**Still needed**: real credentials from the VALONK Business Portfolio (Meta App + System User token + verified WhatsApp number under WhatsApp Manager) — Railway env vars not set yet, so nothing has actually sent over this new path. Once credentials exist, redeploy and re-run the live QA gate below.
 
-**4.1** (done) Inbound webhook endpoint — receives real inbound messages (confirmed live, both Gupshup- and Meta-format payloads).
+### Historical (superseded) — first Gupshup attempt, kept for context
+**4.0 (Gupshup era) — done 2026-08-16**: first attempt targeted Gupshup's newer **Partner v3 API** (`partner.gupshup.io`) — auth passed but every send request was rejected with a generic, undiagnosable error despite matching the documented schema. Switched to the **classic Enterprise API** (`api.gupshup.io/wa/api/v1/msg`, form-urlencoded body, `apikey` header) — **confirmed with a real delivered WhatsApp message** (`messageId` returned, received on a real phone) on production number `919880543088`. This number/account path is no longer in use (Phase 4 revision above).
+
+**4.1** (done on Gupshup 2026-08-16; endpoint rewritten for Meta direct 2026-08-19, not yet re-confirmed live) Inbound webhook endpoint.
 
 **4.2 — done 2026-08-17**: outbound WhatsApp wired into the same draft → human-approval → send flow email already uses. New `WhatsAppDraft` schema/collection/repo (`schemas/whatsapp_draft.py`, mirrors `CommunicationDraft` minus structured email fields — just `lead_id`/`to_number`/`purpose`/`body`), `ApprovalService.submit_whatsapp_message()` + `reference_type: "whatsapp_draft"` cascade in `approve()`/`reject()` (auto-sends on approval iff `WHATSAPP_SENDING_ENABLED`, same kill-switch convention as email), new endpoint `POST /approvals/whatsapp/{draft_id}`. The funnel's "warm" routing branch (both the button-tap path in `_route_after_funnel` and the free-text path in `_handle_free_text`) now calls `_queue_warm_followup()` instead of sending directly — nothing warm-or-above ever reaches a lead without a human approving it first, matching the "no auto-send" principle used everywhere else in this system. 4 new unit tests (mocked repos, no real send), 80/80 full suite passing.
   - Scope note: the drafted message body is currently a vertical-aware template, not a fresh LLM generation per lead — kept intentionally simple since the QA gate only requires "a drafted reply, approved, received," not a new drafting agent. Upgrading to LLM-authored WhatsApp copy (mirroring the Communication Agent's email drafting) is a natural follow-up, not a blocker.
 
 **4.3** (still open) Message template submission/approval for business-initiated sends outside the 24h session window (freeform text only works within that window).
 
-### QA Gate 4
-- [x] WhatsApp client authenticates against the real Gupshup API (confirmed live)
-- [x] A real outbound WhatsApp send delivers to a real phone — confirmed live 2026-08-16, `messageId` returned, message received
-- [x] A real WhatsApp message sent to the business number appears as a new lead / new inbound record — confirmed live in production 2026-08-16 (inbound "Hiii" → lead created → LLM-qualified → synced to Twenty, fully automatic)
-- [x] Approval-gated send wired and unit-tested (4.2) — [ ] still needs one live pass on a real phone once a working send channel is unblocked (Gupshup restricted pending business verification; mid-switch to Meta Cloud API direct)
-- [ ] Response-time from inbound message to draft-ready is measured and logged (spec target: <90s)
+### QA Gate 4 (re-opened 2026-08-19 — Gupshup → Meta direct switch means the live-send items below need re-confirming on the new path)
+- [x] WhatsApp client authenticated against Gupshup's API and delivered a real message (2026-08-16) — historical, that path is retired (see Phase 4 revision above)
+- [ ] WhatsApp client authenticates against the real Meta Cloud API — needs VALONK Business Portfolio credentials (`META_WHATSAPP_ACCESS_TOKEN`/`META_WHATSAPP_PHONE_NUMBER_ID`) set in Railway, not yet done
+- [ ] A real outbound WhatsApp send delivers to a real phone via the new Meta-direct path — not yet re-confirmed
+- [ ] A real WhatsApp message sent to the new business number appears as a new lead / new inbound record — not yet re-confirmed (webhook GET verification + signature check need a real Meta App subscription to test)
+- [x] Approval-gated send wired and unit-tested (4.2) — still needs one live pass on a real phone once Meta-direct credentials are set
+- [x] Response-time instrumentation built (Phase 6.3, 2026-08-19) — see `app/utils/response_time.py`; still needs real traffic to confirm the <90s target in practice
 - [ ] Manual pass in Chrome + a real phone: full round trip, inbound → draft → approve → outbound received
 
 ---
 
-## Phase 4.4 — WhatsApp Qualification Funnel · planned 2026-08-16, not yet built
+## Phase 4.4 — WhatsApp Qualification Funnel · built 2026-08-16, live verification pending
 
 **Problem this solves:** a bare "thanks, we'll get back to you" doesn't tell us whether someone is a real prospect or just said hi. Design brainstormed and agreed with the user before writing any code:
 
@@ -186,23 +195,20 @@ Correction from initial build: first attempt targeted Gupshup's newer **Partner 
 
 **Deliberately excluded for now**: asking about budget through the bot. That's a question for a human on a call, not a menu — asking it too early via chat risks feeling transactional. Deferred to the actual call once a lead is already hot.
 
-### Sub-phases
-**4.4.1** Conversation-state tracking: a small field on `Lead` (e.g. `whatsapp_funnel_step`) so the webhook knows which question was just answered — `awaiting_vertical` → `awaiting_timeline` → `awaiting_call_offer` → `done`/cleared (cleared immediately if free text arrives, handing off to the LLM path).
-**4.4.2** **Verify live, before building anything else**: does Gupshup's classic API (`api.gupshup.io/wa/api/v1/msg`, the one already confirmed working) actually support WhatsApp interactive button messages? If not, fall back to a numbered-reply text convention ("Reply 1, 2, or 3") — still deterministic, just less polished. Same verify-before-code discipline as every other integration this session.
-**4.4.3** Send Step 1 buttons on new-lead creation (replaces the current silent webhook ack).
-**4.4.4** Extend the inbound webhook parser to branch on payload shape: button-tap reply vs. free text vs. no active funnel (ordinary follow-up message on an already-qualified lead, just logged as today).
-**4.4.5** Send Step 2 buttons on Step 1's reply.
-**4.4.6** Extend `compute_lead_score` (Phase 2) to factor in `timeline` — carefully, without breaking the 41 existing scoring/status tests.
-**4.4.7** Routing actions: hot → call-request flag + notification; warm → queue for AI draft (depends on 4.2); cold → closing message.
-**4.4.8** Tests: state-transition unit tests (button path), free-text-escape unit tests, scorer-with-timeline tests, then a real live end-to-end pass (send real button taps against the deployed webhook, same way the plain-text flow was verified) before calling this done.
+### Sub-phases — status update 2026-08-19 (all coded; live-verification items still open)
+**4.4.1** Done — `whatsapp_funnel_step` field on `Lead` (`AWAITING_VERTICAL` → `AWAITING_TIMELINE` → `AWAITING_CALL_CONFIRM` → cleared), `app/schemas/lead.py`.
+**4.4.2** Done for send (rewritten for Meta direct 2026-08-19 — `send_whatsapp_buttons()` now sends a native interactive-button message via Graph API, unit-tested). **Still open**: the *inbound* payload shape for a real button tap has never been confirmed against a live reply on any path (Gupshup or Meta) — `_extract_inbound` in `webhooks.py` targets Meta's documented `interactive`/`button_reply` shape, which should now be the *actual* live shape (not a guess, since we talk to Meta directly), but this still needs one real confirmation. `_matches_current_step_option`'s plain-text fallback (added for a Gupshup quirk where taps arrived as plain text) is likely no longer needed under Meta direct, but is harmless to keep as a defensive fallback for a manually-typed reply. The TEMP diagnostic log (`webhooks.py`, logs raw payloads) should stay until one real tap is captured and confirmed, then be removed.
+**4.4.3–4.4.7** Done — Step 1/2/3 button sends, webhook branch logic (button-tap vs. matched-text vs. free-text vs. stale tap), `compute_lead_score` timeline factor, hot/warm/cold routing incl. call-offer step and warm-lead approval-queue handoff. All in `webhooks.py` + `utils/lead_scoring.py`.
+**4.4.8** Partially done — unit tests exist (`tests/test_webhooks.py`), full suite green (100 passed / 1 skipped). **Not done**: the real live end-to-end pass (real button taps against the deployed webhook) — blocked on Meta-direct credentials not being set yet (see Phase 4 QA Gate).
 
 ### QA Gate 4.4
-- [ ] Confirmed live whether Gupshup's classic API supports interactive buttons (or the numbered-reply fallback is implemented instead)
+- [x] Interactive buttons confirmed supported (send side) — first on Gupshup 2026-08-16, now rewritten for Meta direct 2026-08-19 (unit-tested, live send not yet re-confirmed)
+- [ ] Inbound button-tap payload shape confirmed live (capture one real tap via the TEMP diagnostic log, confirm `_extract_inbound` parses it, then remove the log)
 - [ ] Full button-tap path verified live: two taps → correct vertical+timeline stored → correct score → correct routing message sent
 - [ ] Free-text-escape path verified live: typing at any funnel step hands off to the existing LLM qualification correctly, no lead ever gets stuck waiting on a button that never comes
 - [ ] Hot-path call request correctly flagged/notified with high priority
 - [ ] Cold/disqualified path sends exactly one closing message, no repeat pinging
-- [ ] All new + existing tests pass; clean boot locally and on Railway after deploy
+- [x] All new + existing tests pass (93/94, 1 gated/skipped by design); clean local boot confirmed 2026-08-19 — Railway boot not reconfirmed since
 
 ---
 
@@ -234,12 +240,12 @@ Correction from initial build: first attempt targeted Gupshup's newer **Partner 
 
 **6.1 — done for the web-form channel, 2026-08-17.** After the Resend fix, the same test lead was carried the rest of the way through the real UI: `proposal_sent → negotiation → closed_won`, each transition verified live (correct status, correct progress-bar update, audit trail entry). Full chain confirmed end-to-end: lead created → HIGH-priority qualification (real Gemini call) → real Tavily research → real proposal (CRV-2026-0001) → real email drafted → both submitted → both approved → email actually delivered (Resend, confirmed received) → status progressed to close.
 
-**Still open**: the WhatsApp channel wasn't included in this pass — still blocked pending Meta/Gupshup business verification, so 6.1's "both channels" requirement isn't fully closed until that's resolved. 6.3 (sign-off) not started.
+**Still open**: the WhatsApp channel wasn't included in this pass — still blocked pending Meta-direct credentials from the VALONK Business Portfolio (see Phase 4 revision, 2026-08-19), so 6.1's "both channels" requirement isn't fully closed until that's resolved. 6.3 (sign-off) not started.
 
-### 6.3 — Sign-off checklist (not started)
+### 6.3 — Sign-off checklist
 - [ ] Brand-alignment spot-check on 10+ generated outputs (only 1 real proposal + 1 real email generated so far, in this UAT pass)
 - [ ] Qualification-decision spot-check across a range of lead quality levels
-- [ ] Response-time measurement (inbound → draft-ready), spec target <90s — not yet measured
+- [x] Response-time instrumentation built 2026-08-19 — `app/utils/response_time.py` records elapsed inbound→first-draft time on `Lead.response_time_hours` (first draft only, any channel: email or WhatsApp funnel/free-text warm follow-up), wired into `CommunicationService.generate_for_lead` and `webhooks._queue_warm_followup`. Surfaced as an "Avg Response Time" KPI on the dashboard (`DashboardService._avg_response_time_seconds`, red if >90s target). 3 new unit tests, 96/97 full suite passing. **Still needed**: a real measurement — this only fires on real drafts, so it needs actual live leads flowing through before the <90s target can be confirmed against real numbers.
 - [ ] Audit-trail completeness review
 - [ ] Written sign-off from Vigneshwar/CEO that the system is usable for real leads
 

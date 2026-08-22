@@ -123,17 +123,21 @@ class Settings(BaseSettings):
     TWENTY_API_URL: Optional[str] = None
     TWENTY_API_KEY: Optional[str] = None
 
-    # --- WhatsApp (Gupshup Partner API, Phase 4) ----------------------------
+    # --- WhatsApp (Meta Cloud API direct, Phase 4 — switched from Gupshup
+    # 2026-08-19 once a healthy, ad-spending Business Portfolio was available;
+    # no BSP middleman needed) --------------------------------------------
     # Mirrors the EMAIL_SENDING_ENABLED convention: sends must be explicitly
     # turned on, and only APPROVED drafts can go out (see communication_service.py).
     WHATSAPP_SENDING_ENABLED: bool = False
-    GUPSHUP_API_KEY: Optional[str] = None
-    GUPSHUP_APP_ID: Optional[str] = None
-    GUPSHUP_SOURCE_NUMBER: Optional[str] = None
-    # Shared secret configured as a custom header in Gupshup's webhook setup
-    # ("Includes headers" checkbox) — the only auth an external webhook can
-    # do, since it can't hold a Clerk session.
-    WHATSAPP_WEBHOOK_SECRET: Optional[str] = None
+    META_WHATSAPP_ACCESS_TOKEN: Optional[str] = None  # permanent token from a System User
+    META_WHATSAPP_PHONE_NUMBER_ID: Optional[str] = None  # from WhatsApp Manager > API Setup
+    META_WHATSAPP_BUSINESS_ACCOUNT_ID: Optional[str] = None  # WABA ID (template management)
+    META_APP_SECRET: Optional[str] = None  # App dashboard > Settings > Basic; verifies webhook signatures
+    META_GRAPH_API_VERSION: str = "v21.0"
+    # Value you set as the webhook "Verify Token" in the Meta App dashboard —
+    # returned on the GET verification handshake, distinct from the shared
+    # secret below which authenticates each subsequent POST.
+    WHATSAPP_WEBHOOK_VERIFY_TOKEN: Optional[str] = None
 
     # --- Validation -------------------------------------------------------
     @field_validator("MONGODB_URI", "GEMINI_API_KEY", "OPENAI_API_KEY",
@@ -142,8 +146,9 @@ class Settings(BaseSettings):
                      "SMTP_USERNAME", "SMTP_PASSWORD", "EMAIL_FROM", "RESEND_API_KEY",
                      "CLERK_ISSUER", "CLERK_JWKS_URL",
                      "TWENTY_API_URL", "TWENTY_API_KEY",
-                     "GUPSHUP_API_KEY", "GUPSHUP_APP_ID", "GUPSHUP_SOURCE_NUMBER",
-                     "WHATSAPP_WEBHOOK_SECRET",
+                     "META_WHATSAPP_ACCESS_TOKEN", "META_WHATSAPP_PHONE_NUMBER_ID",
+                     "META_WHATSAPP_BUSINESS_ACCOUNT_ID", "META_APP_SECRET",
+                     "WHATSAPP_WEBHOOK_VERIFY_TOKEN",
                      mode="before")
     @classmethod
     def _empty_string_to_none(cls, value: object) -> object:
@@ -231,13 +236,12 @@ class Settings(BaseSettings):
                 "key at https://resend.com/api-keys."
             )
 
-    def require_gupshup(self) -> None:
-        """Ensure Gupshup is configured before attempting to send WhatsApp."""
+    def require_meta_whatsapp(self) -> None:
+        """Ensure the Meta Cloud API is configured before sending WhatsApp."""
         missing = [
             name for name, value in (
-                ("GUPSHUP_API_KEY", self.GUPSHUP_API_KEY),
-                ("GUPSHUP_APP_ID", self.GUPSHUP_APP_ID),
-                ("GUPSHUP_SOURCE_NUMBER", self.GUPSHUP_SOURCE_NUMBER),
+                ("META_WHATSAPP_ACCESS_TOKEN", self.META_WHATSAPP_ACCESS_TOKEN),
+                ("META_WHATSAPP_PHONE_NUMBER_ID", self.META_WHATSAPP_PHONE_NUMBER_ID),
             ) if not value
         ]
         if missing:
