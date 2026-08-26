@@ -65,6 +65,16 @@ _INDEX_PLAN: dict[str, list[IndexModel]] = {
         IndexModel([("type", ASCENDING), ("key", ASCENDING)],
                    name="idx_type_key", unique=True),
     ],
+    col.MARKETING_CONTENT_DRAFTS: [
+        IndexModel([("status", ASCENDING)], name="idx_status"),
+        IndexModel([("platform", ASCENDING)], name="idx_platform"),
+        IndexModel([("created_at", DESCENDING)], name="idx_created_desc"),
+    ],
+    col.MARKETING_TOUCHES: [
+        IndexModel([("content_id", ASCENDING)], name="idx_content"),
+        IndexModel([("lead_id", ASCENDING)], name="idx_lead"),
+        IndexModel([("occurred_at", DESCENDING)], name="idx_occurred_desc"),
+    ],
 }
 
 

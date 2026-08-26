@@ -17,6 +17,7 @@ from app.api import (
     communications,
     dashboard,
     leads,
+    marketing,
     me,
     pipeline,
     proposals,
@@ -43,3 +44,5 @@ api_router.include_router(pipeline.router, prefix="/pipeline", tags=["pipeline"]
 api_router.include_router(dashboard.router, prefix="/dashboard", tags=["dashboard"])
 # Admin config panel (pricing/legal clauses/prompts) — admin-role protected.
 api_router.include_router(admin.router, prefix="/admin", tags=["admin"])
+# Outbound marketing content (Phase 7.1) — not lead-nested, addressed to an audience.
+api_router.include_router(marketing.router, prefix="/marketing", tags=["marketing"])

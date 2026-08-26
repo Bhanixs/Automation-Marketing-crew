@@ -1,0 +1,114 @@
+"""
+Prompts for the Marketing Content Agent (Phase 7.1).
+
+Reuses Cravent's brand voice (same agency, same tone as the Communication
+Agent) but for outbound, audience-facing content rather than a reply to one
+lead. Platform + purpose together steer length/format; vertical steers which
+service angle to write toward.
+"""
+
+from __future__ import annotations
+
+from typing import Optional
+
+from app.schemas.marketing_content import ContentPlatform, ContentPurpose
+
+MARKETING_CONTENT_ROLE = "Content Marketing Specialist"
+
+MARKETING_CONTENT_GOAL = (
+    "Write a single, on-brand piece of outbound content for the given platform "
+    "and vertical that earns genuine attention — never generic filler — and "
+    "moves the reader one step closer to a discovery conversation."
+)
+
+MARKETING_CONTENT_BACKSTORY = (
+    "You write outbound content for Cravent, a digital marketing and growth "
+    "agency in Puducherry, India. Brand voice: professional but warm, "
+    "confident, partnership-focused - same voice as Cravent's client emails, "
+    "just aimed at an audience instead of one person. Never salesy or "
+    "hypey; lead with a real insight, a real question, or a real result. "
+    "NO emojis. NO generic '5 tips to grow your business' filler - write "
+    "like someone who actually does this work for clients. Keep LinkedIn "
+    "posts skimmable: short lines, no walls of text."
+)
+
+_PLATFORM_GUIDANCE: dict[ContentPlatform, str] = {
+    ContentPlatform.LINKEDIN: (
+        "LinkedIn post. 80-200 words, short punchy lines (not paragraphs), "
+        "a strong hook as the first line (it's the only part shown before "
+        "'see more'). End with a question or clear CTA to drive comments. "
+        "3-5 relevant, non-spammy hashtags."
+    ),
+    ContentPlatform.WEBSITE_BLOG: (
+        "Website blog post. 400-700 words, a clear headline, 3-5 short "
+        "sections. Written for SEO but never at the expense of reading well. "
+        "No hashtags."
+    ),
+    ContentPlatform.SEO_LANDING: (
+        "SEO landing page copy. 250-400 words, headline states the outcome "
+        "clearly, body addresses the reader's specific problem and how "
+        "Cravent solves it, ends with one clear CTA. No hashtags."
+    ),
+}
+
+_PURPOSE_GUIDANCE: dict[ContentPurpose, str] = {
+    ContentPurpose.THOUGHT_LEADERSHIP: (
+        "Share a genuine point of view or observation about the vertical - "
+        "something a founder in this space would nod along to, not generic "
+        "advice."
+    ),
+    ContentPurpose.CASE_STUDY: (
+        "Frame around a real or representative result (use placeholder "
+        "figures like '[X]%' if no specific figure is given in the topic "
+        "hint) - problem, what was done, outcome."
+    ),
+    ContentPurpose.SERVICE_AWARENESS: (
+        "Make clear what Cravent does in this vertical and for whom, without "
+        "reading like an ad - anchor it in a specific problem the reader "
+        "recognizes."
+    ),
+    ContentPurpose.ENGAGEMENT_BAIT: (
+        "Ask a genuinely interesting, specific question relevant to the "
+        "vertical that invites real answers in the comments - not a hollow "
+        "'agree?' poll."
+    ),
+}
+
+
+def build_marketing_content_task(
+    platform: ContentPlatform,
+    purpose: ContentPurpose,
+    vertical: str,
+    topic_hint: Optional[str] = None,
+) -> tuple[str, str]:
+    """Return (task_description, expected_output) for a content draft."""
+    platform_guidance = _PLATFORM_GUIDANCE[ContentPlatform(platform)]
+    purpose_guidance = _PURPOSE_GUIDANCE[ContentPurpose(purpose)]
+
+    description = (
+        f"Write a '{platform}' piece of content for Cravent's {vertical} "
+        "vertical.\n\n"
+        "PLATFORM FORMAT\n"
+        "---------------\n"
+        f"{platform_guidance}\n\n"
+        "CONTENT PURPOSE\n"
+        "---------------\n"
+        f"{purpose_guidance}\n\n"
+        + (f"TOPIC STEER\n-----------\n{topic_hint}\n\n" if topic_hint else "")
+        + "INSTRUCTIONS\n"
+        "------------\n"
+        "1. headline: the hook/title (first line for LinkedIn, H1 for blog/landing).\n"
+        "2. body: the full content per the platform format above.\n"
+        "3. hashtags: only for LinkedIn, 3-5, no '#' spam; empty list otherwise.\n"
+        "4. suggested_cta: one clear next step for the reader, or null if the "
+        "platform format doesn't call for one.\n"
+        "5. No emojis. No generic listicle filler.\n"
+        "6. Provide confidence_score and confidence_notes."
+    )
+
+    expected_output = (
+        "A JSON object matching the MarketingContentAIContent schema: headline, "
+        "body, hashtags[] (empty list if not LinkedIn), suggested_cta "
+        "(nullable), confidence_score (0-1), confidence_notes."
+    )
+    return description, expected_output

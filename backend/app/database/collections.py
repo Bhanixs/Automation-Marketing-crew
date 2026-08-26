@@ -16,6 +16,8 @@ WHATSAPP_DRAFTS = "whatsapp_drafts"
 APPROVAL_REQUESTS = "approval_requests"
 ACTIVITY_LOGS = "activity_logs"
 CONFIG_OVERRIDES = "config_overrides"  # admin-editable pricing/clauses/prompt content
+MARKETING_CONTENT_DRAFTS = "marketing_content_drafts"  # Phase 7.1
+MARKETING_TOUCHES = "marketing_touches"  # Phase 7.3 engagement capture
 
 # All collections, handy for iteration (e.g. index creation, diagnostics).
 ALL_COLLECTIONS: tuple[str, ...] = (
@@ -28,4 +30,6 @@ ALL_COLLECTIONS: tuple[str, ...] = (
     APPROVAL_REQUESTS,
     ACTIVITY_LOGS,
     CONFIG_OVERRIDES,
+    MARKETING_CONTENT_DRAFTS,
+    MARKETING_TOUCHES,
 )

@@ -261,6 +261,53 @@ Twenty deployed self-hosted on Railway (`ai-crew` project: server/worker/Postgre
 
 ---
 
+## Phase 7 — Marketing Agent (new capability) · **IN PROGRESS 2026-08-26**
+
+**What already exists and must NOT be rebuilt:** Twenty CRM (Phase 3b, system of record for pipeline stages), Mongo lead schema + deterministic scorer (Phase 2), Research Agent doing real Tavily company enrichment, Communication Agent drafting email/WhatsApp behind human approval, WhatsApp qualification funnel with hot/warm/cold routing (Phase 4.4). **The actual gap is upstream of all of this**: nothing currently generates outbound content or discovers new prospects — every lead today is inbound-only (web form or WhatsApp-initiated). "We need a marketing agent" means closing that gap, not rebuilding the pipeline that already exists downstream of it.
+
+**7.1** Content generation crew — **done 2026-08-26**: `MarketingContentAgent` (sibling to Lead Intelligence/Research/Proposal/Communication, same `BaseAgent` pattern), `MarketingContentDraft`/`MarketingContentAIContent` schemas, `MarketingContentService`, `MarketingContentRepository` (`marketing_content_drafts` collection, indexed), API (`POST/GET /marketing/content`, `.../approve`, `.../reject`). Backstory is admin-editable via the existing `get_backstory`/`ConfigCache` mechanism (Phase 3), no new brand-config path. **Design decision**: content does NOT share the `ApprovalRequest` queue — that schema requires `lead_id`/`lead_name`/`company_name` because every other approved item addresses one lead; content addresses an audience. It gets its own `status` field (draft/approved/rejected/published) and its own approve/reject service methods instead — same "no auto-send" principle, simpler fit. 6 new unit tests (mocked agent + repos, no real LLM/DB), 106/106 full suite passing (1 gated by design), no regressions. **Not yet done**: a real LLM-generated content draft has not been produced and read for quality (mirroring the Phase 5.1 gate for other agents) — the gated real-LLM test pattern from `test_pipeline_real_llm.py` should be extended to cover this agent before Phase 7 QA Gate can close.
+**7.2** Scheduling/publishing: adopt **Mixpost (MIT)** self-hosted, called as a tool from the content crew, rather than building a scheduler. Deploy via Railway (same pattern as Twenty CRM in 3b).
+**7.3** Engagement capture: pull comment/reaction/click signals back in via Mixpost's API/webhooks into a new `MarketingTouch` collection (mirrors the `content_touched`/`engagement_events` fields from the earlier design brainstorm) — feeds the *existing* deterministic scorer (Phase 2) as an added signal, not a second parallel scoring system.
+**7.4** New leads discovered/engaged via content (not just inbound form/WhatsApp) get created as `Lead` documents through the same creation path Phase 2/3b already wire into Twenty — no new lead-creation code path.
+
+### Decisions needed before 7.1 starts
+- Confirm content pillars / posting cadence / which verticals to prioritize (needed for the crew's brand-context prompt).
+- Confirm Mixpost vs. building straight against LinkedIn's own API — Mixpost is faster to ship but adds a self-hosted service to maintain (same tradeoff already accepted for Twenty CRM).
+
+### QA Gate 7
+- [ ] Content crew produces a real LinkedIn post from real brand context, human-approved before publish (same approval-gate convention as email/WhatsApp)
+- [ ] Mixpost deployed and one real post published live through it
+- [ ] An engagement signal (real comment/click) round-trips into the existing lead scorer and visibly changes a score
+- [ ] A content-sourced lead reaches Mongo + Twenty through the existing creation path, not a new one
+
+---
+
+## Phase 8 — Sales Agent Enhancement · **NOT STARTED**
+
+The PDF's "sales agent" (enrich, research, prioritize, execute outreach/follow-up) is **already ~70% built**: Research Agent (Tavily enrichment), Communication Agent (drafting), deterministic scorer (prioritization), approval-gated send (execution). The real gaps are:
+
+**8.1** Multi-touch sequences: today's Communication Agent drafts one email/WhatsApp message per trigger event, not a sequence with follow-up timing/cadence. Add a `SequenceStep` concept (day offset, channel, purpose) that the existing draft-then-approve flow can walk through, rather than a new send engine.
+**8.2** Enrichment beyond company research: current Research Agent does company-level Tavily search. Add contact-level enrichment (email/phone verification) via a waterfall-style tool (own-API-keys, cascading free sources) only if/when a lead is missing contact fields — keep it optional and swappable, not a hard dependency.
+**8.3** SLA/escalation: today's routing (hot/warm/cold) sends a message but has no "did a human act on this in time" tracking. Add an SLA timer + escalation notification on `handoff_status`-equivalent (i.e. approval queue age), reusing the existing `ActivityLog` audit trail rather than a new logging system.
+
+### QA Gate 8
+- [ ] A real lead receives a 2+ step sequence (not just one message), each step still human-approved
+- [ ] A lead missing contact info gets enriched automatically before the next sequence step fires
+- [ ] An unactioned approval past its SLA window triggers a visible escalation (dashboard or notification)
+
+---
+
+## Phase 9 — LinkedIn Discovery & Engagement · **NOT STARTED, deliberately last**
+
+Isolated on purpose: LinkedIn automation carries account-ban/ToS risk regardless of tooling, so it must never share a failure domain with email/WhatsApp sending. Candidate tool: **linkedin-cli** or **linki** (structured API surface, not raw Selenium), rate-limited, human-like pacing. No open-source Sales-Navigator-equivalent exists for prospect *discovery* — if organic discovery (via Phase 7's content engagement) underperforms, the fallback is a paid data provider (Apollo/Lusha), not a free tool that doesn't exist.
+
+### QA Gate 9
+- [ ] One real LinkedIn comment/connection sent via the chosen tool, rate limiter confirmed enforcing pacing
+- [ ] A LinkedIn-sourced engagement reaches the same lead pipeline as Phase 7 content engagement (no separate scoring path)
+- [ ] Kill-switch confirmed: disabling this module doesn't affect email/WhatsApp sending
+
+---
+
 ## Deferred (not current priority — noted so it isn't lost)
 
 - **LLM cost/reliability fallback chain**: template-based responses (no LLM call) for low-variance emails, selectable per email-type in the Phase 3 admin panel; automatic fallback from the primary cloud model (Groq/Gemini) to a second vendor (OpenRouter or NVIDIA NIM, both hosted open-source models, not self-hosted) on failure/rate-limit. Explicitly NOT running a self-hosted local model (Ollama etc.) — that cuts against the low-maintenance principle the rest of this plan follows. Revisit after Phase 3, or whenever real LLM cost/rate-limit pain shows up.
