@@ -12,6 +12,7 @@ import LeadsTable from "./components/LeadsTable.jsx";
 import LeadDrawer from "./components/LeadDrawer.jsx";
 import AddLeadModal from "./components/AddLeadModal.jsx";
 import AdminPanel from "./components/AdminPanel.jsx";
+import MarketingContent from "./components/MarketingContent.jsx";
 
 const TOAST_COLORS = { info: "bg-slate-800", ok: "bg-emerald-600", warn: "bg-amber-600", err: "bg-red-600" };
 
@@ -216,6 +217,7 @@ export default function App() {
           <LeadProgress stats={stats} />
           <Approvals approvals={approvals} onApprove={onApprove} onReject={onReject} />
         </div>
+        <MarketingContent toast={toast} />
         <LeadsTable
           leads={leads}
           statusFilter={statusFilter}

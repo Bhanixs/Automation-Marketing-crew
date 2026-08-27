@@ -15,9 +15,10 @@ from __future__ import annotations
 
 from typing import Optional
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Depends, Query, status
 from pydantic import BaseModel
 
+from app.core.auth import CurrentUser, get_current_user
 from app.schemas.common import ServiceVertical
 from app.schemas.marketing_content import (
     ContentPlatform,
@@ -65,14 +66,18 @@ async def get_content(draft_id: str) -> dict:
 
 
 @router.post("/content/{draft_id}/approve", summary="Approve a content draft")
-async def approve_content(draft_id: str, actioned_by: str = Query(...)) -> dict:
+async def approve_content(
+    draft_id: str, user: CurrentUser = Depends(get_current_user)
+) -> dict:
     service = MarketingContentService()
-    draft = await service.approve(draft_id, actioned_by=actioned_by)
+    draft = await service.approve(draft_id, actioned_by=user.display_name)
     return draft.model_dump(mode="json")
 
 
 @router.post("/content/{draft_id}/reject", summary="Reject a content draft")
-async def reject_content(draft_id: str, body: RejectBody, actioned_by: str = Query(...)) -> dict:
+async def reject_content(
+    draft_id: str, body: RejectBody, user: CurrentUser = Depends(get_current_user)
+) -> dict:
     service = MarketingContentService()
-    draft = await service.reject(draft_id, actioned_by=actioned_by, reason=body.reason)
+    draft = await service.reject(draft_id, actioned_by=user.display_name, reason=body.reason)
     return draft.model_dump(mode="json")

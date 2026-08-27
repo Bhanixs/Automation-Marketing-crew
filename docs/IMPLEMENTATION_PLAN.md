@@ -317,18 +317,18 @@ Isolated on purpose: LinkedIn automation carries account-ban/ToS risk regardless
 
 ---
 
-## Phase 10 — Dashboard Consolidation · **NOT STARTED**
+## Phase 10 — Dashboard Consolidation · **IN PROGRESS 2026-08-26**
 
 Direct consequence of pausing Twenty (see Phase 3b, 2026-08-26 note): its only real value was a pipeline board view + familiar CRM browsing, which this phase builds into the one dashboard everyone already uses instead of running a second application.
 
 **10.1** Kanban/status-board view — new component alongside the existing `LeadsTable.jsx`, columns = the 9 `LeadStatus` values, cards = leads, same API/data `LeadsTable` already reads, no backend changes needed.
-**10.2** Marketing Content tab — Phase 7.1 shipped a full backend (agent, drafts, `/marketing/content` approve/reject API) with **zero frontend**; right now the only way to see or approve a drafted post is curling the API directly. This tab closes that gap.
+**10.2** Marketing Content tab — **done 2026-08-26**. `MarketingContent.jsx` (generate form + status-tabbed list + approve/reject), wired into `App.jsx` below the approvals row. New API client functions in `api.js`. **Bug caught and fixed while building this**: `POST/PUT .../content/{id}/approve|reject` originally took `actioned_by` as a client-supplied query param — the exact anti-pattern Phase 1 eliminated everywhere else (free-text actor identity instead of the real Clerk user). Fixed to derive `actioned_by` from `Depends(get_current_user)` like every other approval endpoint, before the frontend could bake the bad pattern in further. Backend: 106/106 still passing. Frontend: `npm run build` clean, 8/8 existing Vitest tests still passing (no new component tests added yet — flagged below).
 **10.3** Scaling pass — pagination on `LeadsTable` if unbounded, real-time-ish updates (polling or lightweight websocket) instead of manual refresh, role-aware views building on the existing Clerk operator/admin split.
 **10.4** CEO dashboard view — a higher-altitude view within the same app (not a separate app), built from data that already exists but isn't surfaced: KPI trends over time (not just current snapshot, extending `dashboard_service.py`/`StatCards.jsx`), approval SLA-breach alerts (the `sla_deadline` field on `ApprovalRequest` exists, nothing currently alerts on it), agent cost/activity rollup (`ActivityLog.tokens_used`/`estimated_cost_usd` already logged per run, currently invisible anywhere), and the marketing content pipeline (drafted/approved/published counts) once 10.2 exists.
 
 ### QA Gate 10
 - [ ] Kanban view shows all leads in the correct status column, matches `LeadsTable` counts exactly
-- [ ] A content draft can be viewed and approved/rejected through the UI, not just the API
+- [x] A content draft can be generated, viewed, and approved/rejected through the UI — coded and build-verified 2026-08-26 (`npm run build` clean); **not yet manually verified live in Chrome against a real backend**, and no automated frontend test covers `MarketingContent.jsx` yet (`Approvals.test.jsx`/`AdminPanel.test.jsx` are the only component tests that exist — a matching `MarketingContent.test.jsx` is a natural gap to close before calling 10.2 done)
 - [ ] SLA breach on a real (or manually backdated) approval visibly surfaces in the UI
 - [ ] Manual pass in Chrome: full walkthrough, board view + content tab + CEO view, no regressions on existing table/approvals/admin views
 

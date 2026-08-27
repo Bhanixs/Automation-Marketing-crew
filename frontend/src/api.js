@@ -141,6 +141,24 @@ export const updateAdminVerticalClause = (vertical, text) =>
 export const revertAdminLegalClause = (key) =>
   api(`/admin/legal-clauses/${key}/revert`, { method: "POST" });
 
+// --- Marketing content (Phase 7.1 / 10.2) ------------------------------------
+export const getMarketingContent = (status) => {
+  const qs = status ? `?status=${status}` : "";
+  return api(`/marketing/content${qs}`);
+};
+export const generateMarketingContent = (platform, purpose, vertical, topicHint) => {
+  const p = new URLSearchParams({ platform, purpose, vertical });
+  if (topicHint) p.set("topic_hint", topicHint);
+  return api(`/marketing/content?${p.toString()}`, { method: "POST" });
+};
+export const approveMarketingContent = (id) =>
+  api(`/marketing/content/${id}/approve`, { method: "POST" });
+export const rejectMarketingContent = (id, reason) =>
+  api(`/marketing/content/${id}/reject`, {
+    method: "POST",
+    body: JSON.stringify({ reason }),
+  });
+
 export const getAdminPrompts = () => api("/admin/prompts");
 export const updateAdminPrompt = (agentName, backstory) =>
   api(`/admin/prompts/${agentName}`, { method: "PUT", body: JSON.stringify({ backstory }) });
