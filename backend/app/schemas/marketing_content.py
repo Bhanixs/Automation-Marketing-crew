@@ -41,12 +41,19 @@ class ContentPlatform(str, Enum):
 
 
 class ContentPurpose(str, Enum):
-    """Why this piece is being written — steers the agent's angle."""
+    """Why this piece is being written — steers the agent's angle.
 
-    THOUGHT_LEADERSHIP = "thought_leadership"
-    CASE_STUDY = "case_study"
-    SERVICE_AWARENESS = "service_awareness"
-    ENGAGEMENT_BAIT = "engagement_bait"  # question/poll-style post to drive comments
+    Maps 1:1 to the 5-pillar content-mix framework (Educational/Behind-the-
+    Scenes/Social-Proof/Engagement/Promotional, target ratio roughly
+    40/20/15/15/10) so mix tracking can be added later without a schema
+    change — see marketing_content_prompts.py.
+    """
+
+    THOUGHT_LEADERSHIP = "thought_leadership"  # pillar: educational
+    BEHIND_THE_SCENES = "behind_the_scenes"  # pillar: behind-the-scenes
+    CASE_STUDY = "case_study"  # pillar: social proof
+    SERVICE_AWARENESS = "service_awareness"  # pillar: promotional
+    ENGAGEMENT_BAIT = "engagement_bait"  # pillar: engagement; question/poll-style post
 
 
 class MarketingContentStatus(str, Enum):

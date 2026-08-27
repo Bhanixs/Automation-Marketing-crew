@@ -142,6 +142,15 @@ Twenty deployed self-hosted on Railway (`ai-crew` project: server/worker/Postgre
 - [x] Manual pass in Chrome + direct Twenty REST verification: full round trip confirmed in both directions, test data cleaned up after
 - [x] 4 new unit tests (mocked Twenty client, no network) + 58/58 full suite passing
 
+### 2026-08-26 — Twenty PAUSED (cost decision, reversible)
+Found and fixed real drift first: the Railway template pinned `twentycrm/twenty:v2.20.0` (deployed once, never bumped) against upstream's then-current `v2.34.0` — 14 versions behind, and the template's own GitHub source (`nomideusz/twenty-railway`) had gone dead ("Repo not found") in the interim. Took a full `pg_dumpall` backup (both onto the persistent volume and off-box) before touching anything, confirmed the cross-version upgrade path was officially supported with no required manual migration steps, then switched `server`'s source from the dead fork to the official `twentycrm/twenty:v2.34.0` image directly — confirmed SUCCESS, confirmed live. `worker` was deliberately left un-upgraded (still v2.20.0) once the decision below was made.
+
+**Decision**: after review, Twenty is a pure one-way read mirror — no agent/approval/research/proposal content lives there, and it duplicates the version-maintenance burden this very incident demonstrated (a second live application to keep current, with its own DB that can silently drift from Mongo, on a fail-open sync that will not surface a problem on its own). It was solving a UI-polish problem (a pipeline board view + familiar CRM browsing), not a functional gap. Rather than keep paying for and maintaining a second live system for that, the plan moves to building the missing views (kanban board, marketing content tab) directly into the existing Cravent dashboard instead (see Phase 10).
+
+**Action taken**: `server` and `worker` set to `sleep_application: true` on Railway — compute cost drops to ~zero when idle, **nothing deleted**, both service configs/images/volumes intact, fully reversible by flipping the same toggle off. Backend integration code (`twenty_sync_service.py`, `twenty_client.py`, `Lead.twenty_*_id` fields) deliberately left untouched — it's fail-open by construction, so leads keep flowing through qualification/research/proposal/communication with zero disruption; Twenty's own UI simply won't reflect new activity until woken back up. Twenty's dedicated Postgres/Redis were left running (not the meaningful cost driver; lower risk to leave alone).
+
+**Status: PAUSED, not decommissioned.** Revisit only if a real, demonstrated need for Twenty's own UI shows up after Phase 10 ships — no more investment into it (including the webhook/Workflow integration idea explored and explicitly rejected 2026-08-26) until then.
+
 ## Phase 4 — WhatsApp Integration · **P0** · IN PROGRESS 2026-08-16
 
 **Path taken, revised 2026-08-19**: Meta's direct Cloud API originally hit a hard account-restriction wall twice under the first Business Portfolio (new-account block, then a "not allowed to claim app" block) — that account/Facebook login was later found to be permanently disabled by Meta ("account integrity," unappealable past 180 days), which likely explains the earlier blocks. Switched to **Gupshup** as a BSP workaround at the time; that worked (see delivery confirmation below) but added a flaky third-party layer (undiagnosable Partner API errors, unreliable docs).
@@ -305,6 +314,23 @@ Isolated on purpose: LinkedIn automation carries account-ban/ToS risk regardless
 - [ ] One real LinkedIn comment/connection sent via the chosen tool, rate limiter confirmed enforcing pacing
 - [ ] A LinkedIn-sourced engagement reaches the same lead pipeline as Phase 7 content engagement (no separate scoring path)
 - [ ] Kill-switch confirmed: disabling this module doesn't affect email/WhatsApp sending
+
+---
+
+## Phase 10 — Dashboard Consolidation · **NOT STARTED**
+
+Direct consequence of pausing Twenty (see Phase 3b, 2026-08-26 note): its only real value was a pipeline board view + familiar CRM browsing, which this phase builds into the one dashboard everyone already uses instead of running a second application.
+
+**10.1** Kanban/status-board view — new component alongside the existing `LeadsTable.jsx`, columns = the 9 `LeadStatus` values, cards = leads, same API/data `LeadsTable` already reads, no backend changes needed.
+**10.2** Marketing Content tab — Phase 7.1 shipped a full backend (agent, drafts, `/marketing/content` approve/reject API) with **zero frontend**; right now the only way to see or approve a drafted post is curling the API directly. This tab closes that gap.
+**10.3** Scaling pass — pagination on `LeadsTable` if unbounded, real-time-ish updates (polling or lightweight websocket) instead of manual refresh, role-aware views building on the existing Clerk operator/admin split.
+**10.4** CEO dashboard view — a higher-altitude view within the same app (not a separate app), built from data that already exists but isn't surfaced: KPI trends over time (not just current snapshot, extending `dashboard_service.py`/`StatCards.jsx`), approval SLA-breach alerts (the `sla_deadline` field on `ApprovalRequest` exists, nothing currently alerts on it), agent cost/activity rollup (`ActivityLog.tokens_used`/`estimated_cost_usd` already logged per run, currently invisible anywhere), and the marketing content pipeline (drafted/approved/published counts) once 10.2 exists.
+
+### QA Gate 10
+- [ ] Kanban view shows all leads in the correct status column, matches `LeadsTable` counts exactly
+- [ ] A content draft can be viewed and approved/rejected through the UI, not just the API
+- [ ] SLA breach on a real (or manually backdated) approval visibly surfaces in the UI
+- [ ] Manual pass in Chrome: full walkthrough, board view + content tab + CEO view, no regressions on existing table/approvals/admin views
 
 ---
 
