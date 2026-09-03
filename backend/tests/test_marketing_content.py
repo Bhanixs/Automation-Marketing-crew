@@ -86,6 +86,43 @@ async def test_approve_transitions_draft_to_approved():
     assert kwargs["approved_by"] == "CEO"
 
 
+async def test_approve_publishes_via_postiz_when_configured():
+    content_repo, activity_repo = AsyncMock(), AsyncMock()
+    content_repo.get.return_value = _draft()
+    content_repo.update_status.side_effect = [
+        _draft(status=MarketingContentStatus.APPROVED),
+        _draft(status=MarketingContentStatus.PUBLISHED, external_post_id="post123"),
+    ]
+
+    service = MarketingContentService(content_repo=content_repo, activity_repo=activity_repo)
+    with patch("app.services.marketing_content_service.settings") as mock_settings, \
+         patch("app.services.marketing_content_service.postiz_client") as mock_postiz:
+        mock_settings.POSTIZ_LINKEDIN_INTEGRATION_ID = "integration-id"
+        mock_postiz.is_configured.return_value = True
+        mock_postiz.supports_platform.return_value = True
+        mock_postiz.publish_now = AsyncMock(return_value="post123")
+
+        result = await service.approve("draft1", actioned_by="CEO")
+
+    assert result.status == MarketingContentStatus.PUBLISHED.value
+    assert content_repo.update_status.await_count == 2
+    mock_postiz.publish_now.assert_awaited_once()
+
+
+async def test_approve_stays_approved_when_postiz_not_configured():
+    content_repo, activity_repo = AsyncMock(), AsyncMock()
+    content_repo.get.return_value = _draft()
+    content_repo.update_status.return_value = _draft(status=MarketingContentStatus.APPROVED)
+
+    service = MarketingContentService(content_repo=content_repo, activity_repo=activity_repo)
+    with patch("app.services.marketing_content_service.postiz_client") as mock_postiz:
+        mock_postiz.is_configured.return_value = False
+        result = await service.approve("draft1", actioned_by="CEO")
+
+    assert result.status == MarketingContentStatus.APPROVED.value
+    assert content_repo.update_status.await_count == 1
+
+
 async def test_approve_rejects_non_draft_status():
     content_repo, activity_repo = AsyncMock(), AsyncMock()
     content_repo.get.return_value = _draft(status=MarketingContentStatus.APPROVED)

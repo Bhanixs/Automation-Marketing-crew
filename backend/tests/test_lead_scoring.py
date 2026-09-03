@@ -95,3 +95,17 @@ def test_referral_scores_higher_than_social_media_all_else_equal():
     referral_score, _ = compute_lead_score(_lead(lead_source=LeadSource.REFERRAL, **base))
     social_score, _ = compute_lead_score(_lead(lead_source=LeadSource.SOCIAL_MEDIA, **base))
     assert referral_score > social_score
+
+
+def test_marketing_touches_increase_score_but_cap_at_ten_points():
+    base = dict(
+        business_info=BusinessInfo(company_name="Co", annual_revenue=AnnualRevenue.TEN_TO_50L),
+        interest=LeadInterest(growth_challenge=GrowthChallenge.MARKETING_SEO_SOCIAL),
+    )
+    no_touches, _ = compute_lead_score(_lead(marketing_touch_count=0, **base))
+    two_touches, _ = compute_lead_score(_lead(marketing_touch_count=2, **base))
+    many_touches, _ = compute_lead_score(_lead(marketing_touch_count=50, **base))
+    assert two_touches > no_touches
+    # Bonus caps at 10/100 = 0.10, so more touches beyond the cap can't keep
+    # pushing the score up once already capped.
+    assert many_touches - no_touches <= 0.11

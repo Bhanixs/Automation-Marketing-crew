@@ -164,3 +164,10 @@ export const updateAdminPrompt = (agentName, backstory) =>
   api(`/admin/prompts/${agentName}`, { method: "PUT", body: JSON.stringify({ backstory }) });
 export const revertAdminPrompt = (agentName) =>
   api(`/admin/prompts/${agentName}/revert`, { method: "POST" });
+
+// --- Marketing strategy (Phase 7.0) ------------------------------------------
+export const getAdminMarketingStrategy = () => api("/admin/marketing-strategy");
+export const updateAdminMarketingStrategy = (patch) =>
+  api("/admin/marketing-strategy", { method: "PUT", body: JSON.stringify(patch) });
+export const revertAdminMarketingStrategy = () =>
+  api("/admin/marketing-strategy/revert", { method: "POST" });

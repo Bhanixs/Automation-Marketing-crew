@@ -66,6 +66,7 @@ class ActivityEventType(str, Enum):
     MARKETING_CONTENT_DRAFTED = "marketing_content_drafted"
     MARKETING_CONTENT_APPROVED = "marketing_content_approved"
     MARKETING_CONTENT_REJECTED = "marketing_content_rejected"
+    MARKETING_CONTENT_PUBLISHED = "marketing_content_published"
     ERROR = "error"
 
 

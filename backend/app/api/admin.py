@@ -18,6 +18,10 @@ agent/proposal call — no redeploy needed.
   GET  /admin/prompts                           — every agent's current + default backstory
   PUT  /admin/prompts/{agent_name}               — set an agent's backstory override
   POST /admin/prompts/{agent_name}/revert        — undo the last edit
+
+  GET  /admin/marketing-strategy                 — ICP, content-pillar ratios, cadence, MQL/SQL thresholds
+  PUT  /admin/marketing-strategy                 — set a marketing-strategy override
+  POST /admin/marketing-strategy/revert          — undo the last edit
 """
 
 from __future__ import annotations
@@ -38,6 +42,11 @@ from app.prompts.research_prompts import RESEARCH_BACKSTORY
 from app.schemas.common import ServiceVertical
 from app.schemas.config_override import ConfigOverrideType
 from app.utils.legal_clauses import mandatory_clause_defaults, vertical_clause_default
+from app.utils.marketing_strategy import (
+    LinkedInEngagementCaptureMode,
+    get_default_marketing_strategy,
+    get_marketing_strategy,
+)
 from app.utils.pricing_packages import all_packages, get_default_package_by_key
 
 router = APIRouter(dependencies=[Depends(require_admin)])
@@ -216,3 +225,64 @@ async def revert_prompt(agent_name: str) -> dict:
     await _reload_cache()
     current = get_config_cache().get(ConfigOverrideType.PROMPT_BLOCK, agent_name).get("backstory")
     return {"agent_name": agent_name, "current_backstory": current or _AGENT_DEFAULTS[agent_name]}
+
+
+# --- Marketing strategy (Phase 7.0) ------------------------------------------
+_MARKETING_STRATEGY_KEY = "default"
+
+
+class MarketingStrategyBody(BaseModel):
+    icp_definition: Optional[str] = None
+    content_pillar_ratios: Optional[dict[str, float]] = None
+    posting_cadence: Optional[dict[str, str]] = None
+    mql_threshold: Optional[float] = Field(default=None, ge=0, le=100)
+    fit_weight_max: Optional[float] = Field(default=None, ge=0)
+    intent_weight_max: Optional[float] = Field(default=None, ge=0)
+    scheduler_tool: Optional[str] = None
+    analytics_tool: Optional[str] = None
+    linkedin_engagement_capture_mode: Optional[LinkedInEngagementCaptureMode] = None
+    linkedin_automation_risk_accepted: Optional[bool] = None
+
+
+@router.get(
+    "/marketing-strategy",
+    summary="Current marketing strategy (ICP, content mix, cadence, MQL/SQL thresholds)",
+)
+async def get_marketing_strategy_route() -> dict:
+    return {
+        "current": get_marketing_strategy().model_dump(mode="json"),
+        "default": get_default_marketing_strategy().model_dump(mode="json"),
+    }
+
+
+@router.put("/marketing-strategy", summary="Override the marketing strategy")
+async def update_marketing_strategy(
+    body: MarketingStrategyBody, user: CurrentUser = Depends(require_admin)
+) -> dict:
+    # mode="json" so the enum field is stored as its plain string value, same
+    # convention as every other persisted field in this app.
+    patch = {k: v for k, v in body.model_dump(mode="json").items() if v is not None}
+    if not patch:
+        raise ValidationError("Provide at least one field to override.")
+    if "content_pillar_ratios" in patch:
+        total = sum(patch["content_pillar_ratios"].values())
+        if abs(total - 100.0) > 0.01:
+            raise ValidationError(f"content_pillar_ratios must sum to 100 (got {total}).")
+
+    await ConfigOverrideRepository().set_override(
+        ConfigOverrideType.MARKETING_STRATEGY, _MARKETING_STRATEGY_KEY, patch,
+        updated_by=user.display_name,
+    )
+    await _reload_cache()
+    return {"current": get_marketing_strategy().model_dump(mode="json")}
+
+
+@router.post("/marketing-strategy/revert", summary="Undo the last edit to the marketing strategy")
+async def revert_marketing_strategy() -> dict:
+    reverted = await ConfigOverrideRepository().revert_last(
+        ConfigOverrideType.MARKETING_STRATEGY, _MARKETING_STRATEGY_KEY
+    )
+    if reverted is None:
+        raise NotFoundError("No edit history for the marketing strategy.")
+    await _reload_cache()
+    return {"current": get_marketing_strategy().model_dump(mode="json")}

@@ -1,14 +1,14 @@
 """
-Marketing content API endpoints (Phase 7.1).
+Marketing content API endpoints (Phase 7.1) + engagement capture (Phase 7.3).
 
   POST /marketing/content              — draft a piece of outbound content
   GET  /marketing/content               — list content drafts (optionally by status)
   GET  /marketing/content/{draft_id}    — fetch one draft
-  POST /marketing/content/{draft_id}/approve  — approve a draft (CEO action)
+  POST /marketing/content/{draft_id}/approve  — approve a draft (CEO action;
+                                                 publishes via Mixpost if configured)
   POST /marketing/content/{draft_id}/reject   — reject a draft (CEO action)
-
-Content is never published automatically; approval here only marks it ready
-for the (Phase 7.2, not yet built) scheduler to pick up.
+  POST /marketing/touches               — record an engagement touch, optionally
+                                           matched to a known lead (feeds the scorer)
 """
 
 from __future__ import annotations
@@ -23,9 +23,11 @@ from app.schemas.common import ServiceVertical
 from app.schemas.marketing_content import (
     ContentPlatform,
     ContentPurpose,
+    EngagementEventType,
     MarketingContentStatus,
 )
 from app.services.marketing_content_service import MarketingContentService
+from app.services.marketing_touch_service import MarketingTouchService
 
 router = APIRouter()
 
@@ -81,3 +83,25 @@ async def reject_content(
     service = MarketingContentService()
     draft = await service.reject(draft_id, actioned_by=user.display_name, reason=body.reason)
     return draft.model_dump(mode="json")
+
+
+class TouchBody(BaseModel):
+    content_id: str
+    prospect_identifier: str
+    event_type: EngagementEventType
+    lead_id: Optional[str] = None
+    notes: Optional[str] = None
+
+
+@router.post("/touches", status_code=status.HTTP_201_CREATED,
+             summary="Record an engagement touch (Phase 7.3)")
+async def record_touch(body: TouchBody) -> dict:
+    service = MarketingTouchService()
+    touch = await service.record_touch(
+        content_id=body.content_id,
+        prospect_identifier=body.prospect_identifier,
+        event_type=body.event_type,
+        lead_id=body.lead_id,
+        notes=body.notes,
+    )
+    return touch.model_dump(mode="json")

@@ -30,6 +30,7 @@ class ConfigOverrideType(str, Enum):
     PRICING_PACKAGE = "pricing_package"
     LEGAL_CLAUSE = "legal_clause"
     PROMPT_BLOCK = "prompt_block"
+    MARKETING_STRATEGY = "marketing_strategy"
 
 
 class ConfigOverrideHistoryEntry(MongoBaseModel):

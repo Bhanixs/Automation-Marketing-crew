@@ -11,7 +11,9 @@ from __future__ import annotations
 
 from typing import Optional
 
+from app.prompts.brand import BRAND_AGENCY_DESCRIPTION, BRAND_VOICE_TRAITS
 from app.schemas.marketing_content import ContentPlatform, ContentPurpose
+from app.utils.marketing_strategy import get_marketing_strategy
 
 MARKETING_CONTENT_ROLE = "Content Marketing Specialist"
 
@@ -22,14 +24,11 @@ MARKETING_CONTENT_GOAL = (
 )
 
 MARKETING_CONTENT_BACKSTORY = (
-    "You write outbound content for Cravent, a digital marketing and growth "
-    "agency in Puducherry, India. Brand voice: professional but warm, "
-    "confident, partnership-focused - same voice as Cravent's client emails, "
-    "just aimed at an audience instead of one person. Never salesy or "
-    "hypey; lead with a real insight, a real question, or a real result. "
-    "NO emojis. NO generic '5 tips to grow your business' filler - write "
-    "like someone who actually does this work for clients. Keep LinkedIn "
-    "posts skimmable: short lines, no walls of text."
+    f"You write outbound content for {BRAND_AGENCY_DESCRIPTION}. "
+    f"{BRAND_VOICE_TRAITS} Same voice as Cravent's client emails, just aimed "
+    "at an audience instead of one person. NO generic '5 tips to grow your "
+    "business' filler - write like someone who actually does this work for "
+    "clients. Keep LinkedIn posts skimmable: short lines, no walls of text."
 )
 
 # Hook formulas as *inspiration for structure*, not fill-in-the-blank templates —
@@ -104,10 +103,16 @@ def build_marketing_content_task(
     """Return (task_description, expected_output) for a content draft."""
     platform_guidance = _PLATFORM_GUIDANCE[ContentPlatform(platform)]
     purpose_guidance = _PURPOSE_GUIDANCE[ContentPurpose(purpose)]
+    # Admin-panel-editable, not code — see utils/marketing_strategy.py and
+    # docs/IMPLEMENTATION_PLAN.md Phase 7.0.
+    icp_definition = get_marketing_strategy().icp_definition
 
     description = (
         f"Write a '{platform}' piece of content for Cravent's {vertical} "
         "vertical.\n\n"
+        "TARGET AUDIENCE (ICP, set by the admin panel)\n"
+        "----------------------------------------------\n"
+        f"{icp_definition}\n\n"
         "PLATFORM FORMAT\n"
         "---------------\n"
         f"{platform_guidance}\n\n"

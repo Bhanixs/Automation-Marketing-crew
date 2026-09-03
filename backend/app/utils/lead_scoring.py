@@ -17,6 +17,9 @@ this system — these four signals are the closest real equivalents:
   Submission intent      0-20   Completeness/specificity of what they told us
                                 (contact info present, description isn't a
                                 one-liner, budget/timeline stated).
+  Marketing engagement   0-10   Website/landing-page touches matched to this
+                                lead (Phase 7.3, MarketingTouch), bonus on top
+                                of the 100-point base — see _engagement_bonus.
 
 Score bands match the original spec for continuity:
   70-100 -> HIGH (hot)   40-69 -> MEDIUM (warm)   <40 -> LOW (cold)
@@ -72,6 +75,9 @@ _CLEAN_MAPPING_CHALLENGES = {
 
 _MIN_INTENT_DESCRIPTION_LEN = 40  # below this, treat as low-effort/generic
 
+_ENGAGEMENT_BONUS_PER_TOUCH = 2.0
+_ENGAGEMENT_BONUS_MAX = 10.0
+
 
 def _icp_fit_score(lead: Lead) -> float:
     challenge = lead.interest.growth_challenge if lead.interest else None
@@ -116,6 +122,11 @@ def _intent_score(lead: Lead) -> float:
     return score
 
 
+def _engagement_bonus(lead: Lead) -> float:
+    """Marketing engagement bonus, out of 10 (Phase 7.3, website touches only)."""
+    return min(lead.marketing_touch_count * _ENGAGEMENT_BONUS_PER_TOUCH, _ENGAGEMENT_BONUS_MAX)
+
+
 def _priority_for(score_0_100: float) -> LeadPriority:
     if score_0_100 >= 70:
         return LeadPriority.HIGH
@@ -136,6 +147,7 @@ def compute_lead_score(lead: Lead) -> tuple[float, LeadPriority]:
         + _budget_score(lead)
         + _channel_score(lead)
         + _intent_score(lead)
+        + _engagement_bonus(lead)
     )
     raw = max(0.0, min(100.0, raw))
     return round(raw / 100.0, 4), _priority_for(raw)

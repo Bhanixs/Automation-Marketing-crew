@@ -139,6 +139,19 @@ class Settings(BaseSettings):
     # secret below which authenticates each subsequent POST.
     WHATSAPP_WEBHOOK_VERIFY_TOKEN: Optional[str] = None
 
+    # --- Postiz (Phase 7.2, scheduling/publishing) ---------------------------
+    # Already deployed self-hosted in the ai-crew Railway project (found
+    # 2026-09-02, not something this codebase provisioned) — reused rather
+    # than deploying Mixpost as a second scheduler. Optional: if unset,
+    # publishing is a no-op (drafts still generate/approve, just don't go
+    # out) — same "never let the external tool block our own pipeline"
+    # convention as Twenty CRM above.
+    POSTIZ_API_URL: Optional[str] = None  # full base incl. /public/v1 — verify once, see postiz_client.py
+    POSTIZ_API_KEY: Optional[str] = None
+    # The connected LinkedIn "integration" id within that Postiz instance —
+    # set once, after connecting Cravent's LinkedIn page in Postiz's own UI.
+    POSTIZ_LINKEDIN_INTEGRATION_ID: Optional[str] = None
+
     # --- Validation -------------------------------------------------------
     @field_validator("MONGODB_URI", "GEMINI_API_KEY", "OPENAI_API_KEY",
                      "ANTHROPIC_API_KEY", "GROQ_API_KEY", "XAI_API_KEY",
@@ -149,6 +162,7 @@ class Settings(BaseSettings):
                      "META_WHATSAPP_ACCESS_TOKEN", "META_WHATSAPP_PHONE_NUMBER_ID",
                      "META_WHATSAPP_BUSINESS_ACCOUNT_ID", "META_APP_SECRET",
                      "WHATSAPP_WEBHOOK_VERIFY_TOKEN",
+                     "POSTIZ_API_URL", "POSTIZ_API_KEY", "POSTIZ_LINKEDIN_INTEGRATION_ID",
                      mode="before")
     @classmethod
     def _empty_string_to_none(cls, value: object) -> object:

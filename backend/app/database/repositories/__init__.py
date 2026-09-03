@@ -7,6 +7,7 @@ from app.database.repositories.config_override_repository import ConfigOverrideR
 from app.database.repositories.lead_repository import LeadRepository
 from app.database.repositories.lead_submission_repository import LeadSubmissionRepository
 from app.database.repositories.marketing_content_repository import MarketingContentRepository
+from app.database.repositories.marketing_touch_repository import MarketingTouchRepository
 from app.database.repositories.proposal_repository import ProposalRepository
 from app.database.repositories.research_repository import ResearchRepository
 from app.database.repositories.whatsapp_draft_repository import WhatsAppDraftRepository
@@ -22,4 +23,5 @@ __all__ = [
     "ActivityLogRepository",
     "ConfigOverrideRepository",
     "MarketingContentRepository",
+    "MarketingTouchRepository",
 ]

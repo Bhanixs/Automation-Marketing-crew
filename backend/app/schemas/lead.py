@@ -251,6 +251,13 @@ class Lead(MongoBaseModel):
     # follow-up message (logged only), never re-entering the funnel.
     whatsapp_funnel_step: Optional["WhatsAppFunnelStep"] = None
 
+    # Marketing engagement capture (Phase 7.3) — a denormalized count of
+    # MarketingTouch records matched to this lead (website/landing clicks
+    # only; see utils/marketing_strategy.py for why LinkedIn engagement isn't
+    # a source here). Kept on the Lead itself, not queried at score time, so
+    # compute_lead_score stays a pure function of already-loaded fields.
+    marketing_touch_count: int = 0
+
 
 # --- AI output ------------------------------------------------------------
 class LeadQualificationResult(AppBaseModel, ConfidenceMixin):
